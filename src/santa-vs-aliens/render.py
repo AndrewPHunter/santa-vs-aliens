@@ -31,7 +31,7 @@ from settings import (
     MODE_VICTORY,
     SCREEN_H,
     SCREEN_W,
-    controls_hint_text,
+    controls_hint_lines,
     start_prompt_text,
 )
 
@@ -300,24 +300,26 @@ def _draw_title(state: GameState) -> None:
 
     sleigh_frame = (state.tick // 6) % 2
     bob = round(math.sin(state.tick * 0.12) * 2)
-    pyxel.blt(22, 42 + bob, 0, sleigh_frame * SANTA_W, 0, SANTA_W, SANTA_H, 0)
-    pyxel.line(54, 48 + bob, 66, 48 + bob, 8)
-    pyxel.line(55, 48 + bob, 64, 48 + bob, 7)
+    pyxel.blt(22, 35 + bob, 0, sleigh_frame * SANTA_W, 0, SANTA_W, SANTA_H, 0)
+    pyxel.line(54, 41 + bob, 66, 41 + bob, 8)
+    pyxel.line(55, 41 + bob, 64, 41 + bob, 7)
 
     ufo_frame = (state.tick // 5) % 2
     ufo_bob = round(math.cos(state.tick * 0.15) * 2)
-    pyxel.blt(118, 44 + ufo_bob, 0, ufo_frame * SAUCER_W, 16, SAUCER_W, SAUCER_H, 0)
+    pyxel.blt(118, 37 + ufo_bob, 0, ufo_frame * SAUCER_W, 16, SAUCER_W, SAUCER_H, 0)
 
-    _draw_center_text(10, "SANTA VS ALIENS", 10, shadow=8)
-    _draw_center_text(22, "DELIVER GIFTS IN 3 TOWNS!", 7, shadow=1)
-    _draw_center_text(30, "MEET EACH QUOTA TO WIN", 6, shadow=1)
+    _draw_center_text(6, "SANTA VS ALIENS", 10, shadow=8)
+    _draw_center_text(16, "DELIVER GIFTS IN 3 TOWNS!", 7, shadow=1)
+    _draw_center_text(24, "MEET EACH QUOTA TO WIN", 6, shadow=1)
 
     # Dynamic control hints derived directly from main.py Settings
-    pyxel.rect(6, 62, 148, 22, 1)
-    pyxel.rectb(6, 62, 148, 22, 6)
-    _draw_center_text(66, controls_hint_text(cfg), 7)
+    move_line, action_line = controls_hint_lines(cfg)
+    pyxel.rect(4, 54, 152, 29, 1)
+    pyxel.rectb(4, 54, 152, 29, 6)
+    _draw_center_text(57, move_line, 6)
+    _draw_center_text(65, action_line, 7)
     start_hint = start_prompt_text(cfg, "TO START")
-    _draw_center_text(75, start_hint, 10 if (state.tick // 12) % 2 == 0 else 7)
+    _draw_center_text(74, start_hint, 10 if (state.tick // 12) % 2 == 0 else 7)
 
 
 def _draw_playfield(state: GameState) -> None:

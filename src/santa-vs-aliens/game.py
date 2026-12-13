@@ -22,6 +22,7 @@ from settings import (
     PLAYER_START_Y,
     RESPAWN_X,
     RESPAWN_Y,
+    ROUTE_END_MAX_TICKS,
     SCREEN_H,
     SCREEN_W,
     SLEIGH_DEATH_TICKS,
@@ -166,6 +167,7 @@ class GameState:
     prev_distance: float = 0.0
     next_ufo_index: int = 0
     spawns_closed: bool = False
+    route_end_ticks: int = 0
     level_deliveries: int = 0
     level_chimneys: int = 0
     level_ufos: int = 0
@@ -302,6 +304,7 @@ def load_level(state: GameState, level_index: int) -> None:
     state.prev_distance = 0.0
     state.next_ufo_index = 0
     state.spawns_closed = False
+    state.route_end_ticks = 0
     state.level_deliveries = 0
     state.level_chimneys = 0
     state.level_ufos = 0
@@ -457,7 +460,7 @@ def _resolve_gifts(state: GameState, events: list[str]) -> None:
                 else:
                     state.score += cfg.score_roof
                     events.append("roof_delivery")
-        elif gift.y > SCREEN_H + 8:
+        elif gift.y > SCREEN_H + 8 or gift.y < -8:
             gift.alive = False
 
 
@@ -619,7 +622,12 @@ def _prune_entities(state: GameState) -> None:
 def _check_route_completion(
     state: GameState, level: LevelDef, events: list[str]
 ) -> None:
-    if state.spawns_closed and not state.gifts:
+    if not state.spawns_closed:
+        return
+    state.route_end_ticks += 1
+    if state.gifts and state.route_end_ticks >= ROUTE_END_MAX_TICKS:
+        state.gifts.clear()
+    if not state.gifts:
         if state.level_deliveries >= level.quota:
             if state.level_index < len(state.levels) - 1:
                 state.mode = MODE_LEVEL_CLEAR

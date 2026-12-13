@@ -247,15 +247,20 @@ class CodeMakerProjectTest(unittest.TestCase):
                 archive.extractall(edit_dir)
             (project,) = edit_dir.iterdir()
 
-            # Apply key rebind and roof-score edit in main.py
+            # Apply mixed key rebinds, GIFT_SPEED_Y = 0, and roof-score edit in main.py
             main_py = project / "main.py"
             src = main_py.read_text()
+            self.assertIn("KEY_UP = pyxel.KEY_UP", src)
             self.assertIn("KEY_DROP = pyxel.KEY_Z", src)
+            self.assertIn("KEY_FIRE = pyxel.KEY_X", src)
+            self.assertIn("GIFT_SPEED_Y = 2.5", src)
             self.assertIn("SCORE_ROOF = 100", src)
             main_py.write_text(
-                src.replace("KEY_DROP = pyxel.KEY_Z", "KEY_DROP = pyxel.KEY_C").replace(
-                    "SCORE_ROOF = 100", "SCORE_ROOF = 123"
-                )
+                src.replace("KEY_UP = pyxel.KEY_UP", "KEY_UP = pyxel.KEY_W")
+                .replace("KEY_DROP = pyxel.KEY_Z", "KEY_DROP = pyxel.KEY_SPACE")
+                .replace("KEY_FIRE = pyxel.KEY_X", "KEY_FIRE = pyxel.KEY_LSHIFT")
+                .replace("GIFT_SPEED_Y = 2.5", "GIFT_SPEED_Y = 0")
+                .replace("SCORE_ROOF = 100", "SCORE_ROOF = 123")
             )
 
             # Edit pixel (2, 1) in Bank 0 of my_resource.pyxres
@@ -286,33 +291,61 @@ class CodeMakerProjectTest(unittest.TestCase):
                 self.assertEqual(pyxel.images[0].pget(2, 1), 10)
                 s_mod = sys.modules["settings"]
                 g_mod = sys.modules["game"]
+                l_mod = sys.modules["levels"]
                 main_ns = update.__globals__
                 cfg = main_ns["SETTINGS"]
-                self.assertEqual(cfg.key_drop, pyxel.KEY_C)
+                self.assertEqual(cfg.key_up, pyxel.KEY_W)
+                self.assertEqual(cfg.key_drop, pyxel.KEY_SPACE)
+                self.assertEqual(cfg.key_fire, pyxel.KEY_LSHIFT)
+                self.assertEqual(cfg.gift_speed_y, 0)
                 self.assertEqual(cfg.score_roof, 123)
                 self.assertEqual(
-                    s_mod.controls_hint_text(cfg), "ARROWS:FLY  C:GIFT  X:LASER"
+                    s_mod.controls_hint_lines(cfg),
+                    ("FLY U:W D:DOWN L:LEFT R:RIGHT", "GIFT: SPACE   LASER: LSHIFT"),
                 )
 
-                # Confirm old key Z does not drop and new key C does drop
+                # Confirm old keys Z/X do not drop/fire and new keys SPACE/LSHIFT/W do
+                with (
+                    patch.object(pyxel, "btn", side_effect=lambda k: k == pyxel.KEY_W),
+                    patch.object(
+                        pyxel,
+                        "btnp",
+                        side_effect=lambda k: k in (pyxel.KEY_Z, pyxel.KEY_X),
+                    ),
+                ):
+                    c_old = main_ns["read_controls"](cfg)
+                    self.assertTrue(c_old.up)
+                    self.assertFalse(c_old.drop)
+                    self.assertFalse(c_old.fire)
                 with (
                     patch.object(pyxel, "btn", return_value=False),
-                    patch.object(pyxel, "btnp", side_effect=lambda k: k == pyxel.KEY_Z),
+                    patch.object(
+                        pyxel,
+                        "btnp",
+                        side_effect=lambda k: k in (pyxel.KEY_SPACE, pyxel.KEY_LSHIFT),
+                    ),
                 ):
-                    self.assertFalse(main_ns["read_controls"](cfg).drop)
-                with (
-                    patch.object(pyxel, "btn", return_value=False),
-                    patch.object(pyxel, "btnp", side_effect=lambda k: k == pyxel.KEY_C),
-                ):
-                    self.assertTrue(main_ns["read_controls"](cfg).drop)
+                    c_new = main_ns["read_controls"](cfg)
+                    self.assertTrue(c_new.drop)
+                    self.assertTrue(c_new.fire)
 
-                # Confirm roof landing awards 123 points
+                # Confirm stationary gift (GIFT_SPEED_Y = 0) does not stall route end
                 state = main_ns["GAME"]
                 g_mod.start_new_campaign(state)
-                state.houses = [g_mod.House(route_x=64.0, y=88.0, variant=0)]
-                state.gifts = [g_mod.Gift(x=78.0, y=94.5, prev_x=78.0, prev_y=94.5)]
-                g_mod.step_game(state, g_mod.Controls())
-                self.assertEqual(state.score, 123)
+                state.level_deliveries = state.current_level().quota
+                last_right = max(
+                    h.route_x + l_mod.HOUSE_PROFILES[h.variant].max_delivery_x
+                    for h in state.houses
+                )
+                state.distance = last_right - 4.0
+                state.next_ufo_index = len(state.current_level().ufo_spawns)
+                state.sleigh.x, state.sleigh.y = 40.0, 22.0
+                g_mod.step_game(state, g_mod.Controls(drop=True))
+                for _ in range(s_mod.ROUTE_END_MAX_TICKS + 15):
+                    if state.mode != s_mod.MODE_PLAYING:
+                        break
+                    g_mod.step_game(state, g_mod.Controls(drop=True))
+                self.assertEqual(state.mode, s_mod.MODE_LEVEL_CLEAR)
                 draw()
 
             saved_path = list(sys.path)

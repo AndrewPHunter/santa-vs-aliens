@@ -26,6 +26,13 @@ CHIMNEY_SPARK_TICKS = 12
 INVULN_TICKS = 60
 VOLLEY_GAP_TICKS = 8
 CHARGE_CEL_PERIOD = 3
+# Upper bound (2 s at 30 Hz) to settle airborne gifts after the final roof exits.
+# Normal gifts at 2.5 px/tick fall off screen in <= 41 ticks; stationary or
+# upward-drifting gifts (GIFT_SPEED_Y <= 0) cannot stall route completion.
+ROUTE_END_MAX_TICKS = 60
+
+# Title controls panel fits 36 characters (144 px) inside a 152 px box.
+TITLE_HINT_MAX_CHARS = 36
 
 # Modes
 MODE_TITLE = "title"
@@ -77,14 +84,14 @@ def _build_key_names() -> dict[int, str]:
         pyxel.KEY_DOWN: "DOWN",
         pyxel.KEY_LEFT: "LEFT",
         pyxel.KEY_RIGHT: "RIGHT",
-        pyxel.KEY_LSHIFT: "SHIFT",
-        pyxel.KEY_RSHIFT: "SHIFT",
+        pyxel.KEY_LSHIFT: "LSHIFT",
+        pyxel.KEY_RSHIFT: "RSHIFT",
         pyxel.KEY_SHIFT: "SHIFT",
-        pyxel.KEY_LCTRL: "CTRL",
-        pyxel.KEY_RCTRL: "CTRL",
+        pyxel.KEY_LCTRL: "LCTRL",
+        pyxel.KEY_RCTRL: "RCTRL",
         pyxel.KEY_CTRL: "CTRL",
-        pyxel.KEY_LALT: "ALT",
-        pyxel.KEY_RALT: "ALT",
+        pyxel.KEY_LALT: "LALT",
+        pyxel.KEY_RALT: "RALT",
         pyxel.KEY_ALT: "ALT",
         pyxel.KEY_COMMA: ",",
         pyxel.KEY_PERIOD: ".",
@@ -106,46 +113,87 @@ def _build_key_names() -> dict[int, str]:
 
 KEY_NAMES: dict[int, str] = _build_key_names()
 
+COMPACT_KEY_NAMES: dict[str, str] = {
+    "DOWN": "DN",
+    "LEFT": "LT",
+    "RIGHT": "RT",
+    "SPACE": "SPC",
+    "ENTER": "ENT",
+    "LSHIFT": "LSHF",
+    "RSHIFT": "RSHF",
+    "SHIFT": "SHF",
+    "LCTRL": "LCTL",
+    "RCTRL": "RCTL",
+    "CTRL": "CTL",
+}
 
-def key_label(key_code: int) -> str:
+
+def key_label(key_code: int, *, compact: bool = False) -> str:
     """Return a concise uppercase display label for a Pyxel key constant."""
-    if key_code in KEY_NAMES:
-        return KEY_NAMES[key_code]
-    for attr in dir(pyxel):
-        if attr.startswith("KEY_") and getattr(pyxel, attr) == key_code:
-            return attr[4:]
-    return "KEY"
+    label = KEY_NAMES.get(key_code)
+    if label is None:
+        label = "KEY"
+        for attr in dir(pyxel):
+            if attr.startswith("KEY_") and getattr(pyxel, attr) == key_code:
+                label = attr[4:]
+                break
+    if compact:
+        label = COMPACT_KEY_NAMES.get(label, label[:4])
+    return label
 
 
-def move_hint_label(settings: Settings) -> str:
-    """Summarize the four directional bindings cleanly for the title HUD."""
+def move_hint_line(settings: Settings) -> str:
+    """Build a bounded, clearly separated flight-controls hint line."""
     dirs = (settings.key_left, settings.key_right, settings.key_up, settings.key_down)
     if dirs == (pyxel.KEY_LEFT, pyxel.KEY_RIGHT, pyxel.KEY_UP, pyxel.KEY_DOWN):
-        return "ARROWS"
+        return "FLY: ARROWS"
     if dirs == (pyxel.KEY_A, pyxel.KEY_D, pyxel.KEY_W, pyxel.KEY_S):
-        return "WASD"
-    return (
-        f"{key_label(settings.key_up)}"
-        f"{key_label(settings.key_left)}"
-        f"{key_label(settings.key_down)}"
-        f"{key_label(settings.key_right)}"
+        return "FLY: WASD"
+
+    full = (
+        f"FLY U:{key_label(settings.key_up)} "
+        f"D:{key_label(settings.key_down)} "
+        f"L:{key_label(settings.key_left)} "
+        f"R:{key_label(settings.key_right)}"
     )
+    if len(full) <= TITLE_HINT_MAX_CHARS:
+        return full
+
+    short = (
+        f"FLY U:{key_label(settings.key_up, compact=True)} "
+        f"D:{key_label(settings.key_down, compact=True)} "
+        f"L:{key_label(settings.key_left, compact=True)} "
+        f"R:{key_label(settings.key_right, compact=True)}"
+    )
+    return short[:TITLE_HINT_MAX_CHARS]
 
 
-def controls_hint_text(settings: Settings) -> str:
-    """Build the on-screen flight control hint directly from active bindings."""
-    move = move_hint_label(settings)
+def action_hint_line(settings: Settings) -> str:
+    """Build a bounded gift/laser controls hint line."""
     drop = key_label(settings.key_drop)
     fire = key_label(settings.key_fire)
-    wide = f"{move}:FLY  {drop}:GIFT  {fire}:LASER"
-    if len(wide) <= 35:
+    wide = f"GIFT: {drop}   LASER: {fire}"
+    if len(wide) <= TITLE_HINT_MAX_CHARS:
         return wide
-    return f"{move}:FLY {drop}:GIFT {fire}:LASER"
+    tight = f"GIFT:{drop} LASER:{fire}"
+    if len(tight) <= TITLE_HINT_MAX_CHARS:
+        return tight
+    c_drop = key_label(settings.key_drop, compact=True)
+    c_fire = key_label(settings.key_fire, compact=True)
+    return f"GIFT:{c_drop} LASER:{c_fire}"[:TITLE_HINT_MAX_CHARS]
+
+
+def controls_hint_lines(settings: Settings) -> tuple[str, str]:
+    """Return the (movement, action) hint lines for the title controls panel."""
+    return (move_hint_line(settings), action_hint_line(settings))
 
 
 def start_prompt_text(settings: Settings, verb: str = "TO START") -> str:
-    """Build a start/continue/restart prompt derived from key_start."""
+    """Build a bounded start/continue/restart prompt derived from key_start."""
     start = key_label(settings.key_start)
-    if verb.startswith("TO "):
-        return f"PRESS {start} {verb}"
-    return f"{start}: {verb}"
+    text = f"PRESS {start} {verb}" if verb.startswith("TO ") else f"{start}: {verb}"
+    if len(text) <= TITLE_HINT_MAX_CHARS:
+        return text
+    c_start = key_label(settings.key_start, compact=True)
+    text = f"PRESS {c_start} {verb}" if verb.startswith("TO ") else f"{c_start}: {verb}"
+    return text[:TITLE_HINT_MAX_CHARS]

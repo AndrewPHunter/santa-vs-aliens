@@ -761,7 +761,87 @@ class CampaignAndRegressionTest(unittest.TestCase):
 
 
 class ClassroomSettingsTest(unittest.TestCase):
-    def test_rebound_keys_update_controls_and_hints(self) -> None:
+    def test_zero_speed_stationary_gift_resolves_quota_pass_and_miss(self) -> None:
+        """GIFT_SPEED_Y = 0 with a floating gift cannot stall route completion."""
+        zero_cfg = S.Settings(gift_speed_y=0.0)
+
+        # 1. Quota pass (Level 1 -> level_clear, Level 3 -> victory)
+        for lvl_idx, expected_mode in ((0, S.MODE_LEVEL_CLEAR), (2, S.MODE_VICTORY)):
+            state = _playing_state(lvl_idx, cfg=zero_cfg)
+            level = state.current_level()
+            state.level_deliveries = level.quota
+            last_right = max(
+                h.route_x + L.HOUSE_PROFILES[h.variant].max_delivery_x
+                for h in state.houses
+            )
+            # Position just before the final roof leaves and drop a stationary gift over open sky
+            state.distance = last_right - 4.0
+            state.next_ufo_index = len(level.ufo_spawns)
+            state.sleigh.x, state.sleigh.y = 40.0, 22.0
+            G.step_game(state, G.Controls(drop=True))
+            self.assertEqual(len(state.gifts), 1)
+            gift_y0 = state.gifts[0].y
+
+            # Keep tapping drop every tick past the final roof leaving
+            ticks = 0
+            for _ in range(S.ROUTE_END_MAX_TICKS + 15):
+                if state.mode != S.MODE_PLAYING:
+                    break
+                G.step_game(state, G.Controls(drop=True))
+                ticks += 1
+                if state.gifts:
+                    self.assertEqual(state.gifts[0].y, gift_y0)
+
+            self.assertTrue(state.spawns_closed)
+            self.assertEqual(state.mode, expected_mode)
+            self.assertEqual(len(state.gifts), 0)
+            self.assertLessEqual(ticks, S.ROUTE_END_MAX_TICKS + 6)
+
+        # 2. Missed quota with stationary gift and continued drop input
+        s_miss = _playing_state(0, cfg=zero_cfg)
+        s_miss.level_deliveries = s_miss.current_level().quota - 1
+        last_right = max(
+            h.route_x + L.HOUSE_PROFILES[h.variant].max_delivery_x
+            for h in s_miss.houses
+        )
+        s_miss.distance = last_right - 4.0
+        s_miss.next_ufo_index = len(s_miss.current_level().ufo_spawns)
+        s_miss.sleigh.x, s_miss.sleigh.y = 40.0, 22.0
+        G.step_game(s_miss, G.Controls(drop=True))
+        self.assertEqual(len(s_miss.gifts), 1)
+
+        for _ in range(S.ROUTE_END_MAX_TICKS + 15):
+            if s_miss.mode != S.MODE_PLAYING:
+                break
+            G.step_game(s_miss, G.Controls(drop=True))
+
+        self.assertEqual(s_miss.mode, S.MODE_GAME_OVER)
+        self.assertEqual(s_miss.game_over_reason, "missed_quota")
+        self.assertEqual(len(s_miss.gifts), 0)
+
+        # 3. Normal falling gift dropped just before last roof leaves still scores
+        s_norm = _playing_state(0)
+        s_norm.houses = [G.House(route_x=24.0, y=88.0, variant=0)]
+        s_norm.level_deliveries = 7  # One delivery short; final gift wins!
+        s_norm.distance = 8.0
+        # House is at x=16..48; place gift right above roof at x=30, y=95
+        s_norm.gifts = [G.Gift(x=30.0, y=95.0, prev_x=30.0, prev_y=95.0)]
+        for _ in range(60):
+            if s_norm.mode != S.MODE_PLAYING:
+                break
+            G.step_game(s_norm, G.Controls())
+        self.assertEqual(s_norm.level_deliveries, 8)
+        self.assertEqual(s_norm.mode, S.MODE_LEVEL_CLEAR)
+
+    def test_rebound_keys_update_controls_and_bounded_hints(self) -> None:
+        # 1. Default bindings
+        default_cfg = S.Settings()
+        self.assertEqual(
+            S.controls_hint_lines(default_cfg),
+            ("FLY: ARROWS", "GIFT: Z   LASER: X"),
+        )
+
+        # 2. WASD + custom actions + custom tuning
         custom = S.Settings(
             key_left=pyxel.KEY_A,
             key_right=pyxel.KEY_D,
@@ -774,9 +854,42 @@ class ClassroomSettingsTest(unittest.TestCase):
             gift_speed_y=3.5,
             level_quotas=(4, 5, 6),
         )
-        self.assertEqual(S.controls_hint_text(custom), "WASD:FLY  SPACE:GIFT  F:LASER")
+        self.assertEqual(
+            S.controls_hint_lines(custom),
+            ("FLY: WASD", "GIFT: SPACE   LASER: F"),
+        )
         self.assertEqual(S.start_prompt_text(custom, "TO START"), "PRESS E TO START")
         self.assertEqual(S.start_prompt_text(custom, "CONTINUE"), "E: CONTINUE")
+
+        # 3. Mixed example: Up=W, others arrows, Drop=Space, Fire=Left Shift
+        mixed = S.Settings(
+            key_up=pyxel.KEY_W,
+            key_drop=pyxel.KEY_SPACE,
+            key_fire=pyxel.KEY_LSHIFT,
+        )
+        move_line, action_line = S.controls_hint_lines(mixed)
+        self.assertEqual(move_line, "FLY U:W D:DOWN L:LEFT R:RIGHT")
+        self.assertEqual(action_line, "GIFT: SPACE   LASER: LSHIFT")
+        for line in (move_line, action_line, S.start_prompt_text(mixed, "TO START")):
+            self.assertLessEqual(len(line), S.TITLE_HINT_MAX_CHARS)
+            self.assertLessEqual(len(line) * 4, 144)
+
+        # 4. Extreme all-long bindings stay cleanly within panel width
+        extreme = S.Settings(
+            key_up=pyxel.KEY_LSHIFT,
+            key_down=pyxel.KEY_RSHIFT,
+            key_left=pyxel.KEY_LCTRL,
+            key_right=pyxel.KEY_RCTRL,
+            key_drop=pyxel.KEY_BACKSPACE,
+            key_fire=pyxel.KEY_CAPSLOCK,
+            key_start=pyxel.KEY_LSHIFT,
+        )
+        for line in (
+            *S.controls_hint_lines(extreme),
+            S.start_prompt_text(extreme, "TO START"),
+        ):
+            self.assertLessEqual(len(line), S.TITLE_HINT_MAX_CHARS)
+            self.assertLessEqual(len(line) * 4, 144)
 
         # Verify read_controls honors custom key bindings
         pressed_held = {pyxel.KEY_D, pyxel.KEY_W}
