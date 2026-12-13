@@ -1,5 +1,6 @@
 import runpy
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import chdir
@@ -12,6 +13,15 @@ import pyxel
 
 ROOT = Path(__file__).resolve().parents[2]
 
+EXPECTED_MODULES = (
+    "main.py",
+    "settings.py",
+    "levels.py",
+    "game.py",
+    "render.py",
+    "audio.py",
+)
+
 EXPECTED_AUDIO_FILES = (
     "audio/snowy_hill.wav",
     "audio/drop_001.ogg",
@@ -22,7 +32,6 @@ EXPECTED_AUDIO_FILES = (
 )
 
 EXPECTED_SPRITE_REGIONS = (
-    # (bank, x, y, w, h, label)
     (0, 0, 0, 32, 16, "santa_frame_0"),
     (0, 32, 0, 32, 16, "santa_frame_1"),
     (0, 0, 16, 16, 8, "saucer_frame_0"),
@@ -49,15 +58,21 @@ EXPECTED_SPRITE_REGIONS = (
 )
 
 
+def _clear_project_modules() -> None:
+    for name in ("settings", "levels", "game", "render", "audio", "main"):
+        sys.modules.pop(name, None)
+
+
 class CodeMakerProjectTest(unittest.TestCase):
-    def test_packaged_project_assets_levels_and_endings(self) -> None:
+    def test_packaged_project_modules_assets_active_victory_and_endings(self) -> None:
         subprocess.run([ROOT / "scripts/package.sh"], cwd=ROOT, check=True)
         with tempfile.TemporaryDirectory() as tmp:
             with ZipFile(ROOT / "artifacts/santa-vs-aliens.zip") as archive:
                 archive.extractall(tmp)
 
             (project,) = Path(tmp).iterdir()
-            self.assertTrue((project / "main.py").is_file())
+            for mod in EXPECTED_MODULES:
+                self.assertTrue((project / mod).is_file(), f"Missing {mod}")
             self.assertTrue((project / "my_resource.pyxres").is_file())
             self.assertTrue((project / "CREDITS.txt").is_file())
             credits_text = (project / "CREDITS.txt").read_text()
@@ -72,10 +87,7 @@ class CodeMakerProjectTest(unittest.TestCase):
             startup = (project / ".pyxapp_startup_script").read_text()
             self.assertEqual(startup, "main.py")
 
-            captured_ns: dict[str, object] = {}
-
             def run_packaged_checks(update, draw):
-                # Verify all sprite cells in my_resource.pyxres are populated
                 for bank, x0, y0, w, h, label in EXPECTED_SPRITE_REGIONS:
                     img = pyxel.images[bank]
                     pixels = sum(
@@ -90,52 +102,50 @@ class CodeMakerProjectTest(unittest.TestCase):
                 update()
                 draw()
 
-                # Exercise all 3 levels, dying, victory, game over, and restart
-                g = update.__globals__
-                captured_ns["globals"] = g
-                state = g["GAME"]
-                step = g["step_game"]
-                draw_game = g["draw_game"]
-                controls_cls = g["Controls"]
+                g_mod = sys.modules["game"]
+                r_mod = sys.modules["render"]
+                a_mod = sys.modules["audio"]
+                main_ns = update.__globals__
+                state = main_ns["GAME"]
 
-                # Start campaign from title
-                step(state, controls_cls(enter=True))
+                # Confirm sibling modules loaded from extracted ZIP directory
+                self.assertEqual(
+                    Path(g_mod.__file__).resolve().parent, project.resolve()
+                )
+
+                # Start campaign and play an active winning run across all 3 levels
+                g_mod.step_game(state, g_mod.Controls(enter=True))
                 self.assertEqual(state.mode, "playing")
-                self.assertEqual(state.level_index, 0)
-                draw_game(state)
+                r_mod.draw_game(state)
 
-                # Play through all 3 levels by aiming over houses and shooting/dodging UFOs
                 for lvl in range(3):
                     self.assertEqual(state.level_index, lvl)
                     level_def = state.current_level()
                     dropped_houses: set[int] = set()
-                    for _ in range(1800):
+                    for _ in range(2000):
                         if state.mode not in ("playing", "dying"):
                             break
-                        ctrl = controls_cls()
+                        ctrl = g_mod.Controls()
                         if state.mode == "playing":
-                            # Dodge incoming bolts and UFO hulls by picking the clear lane
                             threats = [
-                                (b.y, b.x)
+                                b.y
                                 for b in state.bolts
                                 if b.alive
-                                and state.sleigh.x - 4 < b.x < state.sleigh.x + 68
+                                and state.sleigh.x - 4 < b.x < state.sleigh.x + 76
                             ] + [
-                                (u.y + 4, u.x)
+                                u.y + 4
                                 for u in state.ufos
                                 if u.alive
-                                and state.sleigh.x - 6 < u.x < state.sleigh.x + 64
+                                and state.sleigh.x - 6 < u.x < state.sleigh.x + 72
                             ]
-                            target_y = 36.0
+                            target_y = 34.0
                             if threats:
-                                # Pick the y in {18, 38, 54} furthest from nearest threat
-                                best = max(
-                                    (18.0, 38.0, 54.0),
+                                target_y = max(
+                                    (16.0, 34.0, 50.0),
                                     key=lambda cy: min(
-                                        abs(ty - (cy + 8)) for ty, _ in threats
+                                        abs(ty - (cy + 8)) for ty in threats
                                     ),
                                 )
-                                target_y = best
                             if state.sleigh.y > target_y + 2:
                                 ctrl.up = True
                             elif state.sleigh.y < target_y - 2:
@@ -143,62 +153,52 @@ class CodeMakerProjectTest(unittest.TestCase):
                             if any(
                                 u.alive
                                 and u.x > state.sleigh.x + 28
-                                and abs((u.y + 4) - (state.sleigh.y + 6)) < 8
+                                and abs((u.y + 4) - (state.sleigh.y + 6)) < 7
                                 for u in state.ufos
                             ):
                                 ctrl.fire = True
-                            # Predict release lead for each unserved house
-                            release_x = state.sleigh.x + g["GIFT_RELEASE_ANCHOR"][0]
-                            release_y = state.sleigh.y + g["GIFT_RELEASE_ANCHOR"][1]
+                            rx = state.sleigh.x + g_mod.GIFT_RELEASE_ANCHOR[0]
+                            ry = state.sleigh.y + g_mod.GIFT_RELEASE_ANCHOR[1]
                             for h_idx, house in enumerate(state.houses):
                                 if h_idx in dropped_houses or house.served:
                                     continue
                                 fall_ticks = max(
                                     1.0,
-                                    (house.y + 11.0 - release_y) / g["GIFT_SPEED_Y"],
+                                    (house.y + 12.0 - ry) / state.settings.gift_speed_y,
                                 )
-                                hx_now = house.route_x - state.distance
-                                hx_land = hx_now - level_def.scroll_speed * fall_ticks
-                                if abs((hx_land + 16.0) - release_x) <= 2.5:
+                                hx_land = (
+                                    house.route_x - state.distance
+                                ) - level_def.scroll_speed * fall_ticks
+                                if abs((hx_land + 16.0) - rx) <= 2.0:
                                     ctrl.drop = True
                                     dropped_houses.add(h_idx)
                                     break
-                        ev = step(state, ctrl)
-                        g["dispatch_audio"](ev, True)
+                        ev = g_mod.step_game(state, ctrl)
+                        a_mod.dispatch_audio(ev, True)
                         if state.tick % 40 == 0:
-                            draw_game(state)
+                            r_mod.draw_game(state)
 
                     if lvl < 2:
-                        self.assertEqual(
-                            state.mode,
-                            "level_clear",
-                            f"Expected level_clear on level {lvl + 1}, got {state.mode} "
-                            f"(deliveries {state.level_deliveries}/{level_def.quota})",
-                        )
-                        draw_game(state)
-                        ev = step(state, controls_cls(enter=True))
-                        g["dispatch_audio"](ev, True)
+                        self.assertEqual(state.mode, "level_clear")
+                        r_mod.draw_game(state)
+                        ev = g_mod.step_game(state, g_mod.Controls(enter=True))
+                        a_mod.dispatch_audio(ev, True)
                     else:
-                        self.assertEqual(
-                            state.mode,
-                            "victory",
-                            f"Expected victory on level 3, got {state.mode} "
-                            f"(deliveries {state.level_deliveries}/{level_def.quota})",
-                        )
-                        draw_game(state)
+                        self.assertEqual(state.mode, "victory")
+                        r_mod.draw_game(state)
 
-                # Exercise restart from victory
-                ev = step(state, controls_cls(enter=True))
-                g["dispatch_audio"](ev, True)
+                # Restart from victory
+                ev = g_mod.step_game(state, g_mod.Controls(enter=True))
+                a_mod.dispatch_audio(ev, True)
                 self.assertEqual(state.mode, "playing")
                 self.assertEqual(state.level_index, 0)
                 self.assertEqual(state.score, 0)
                 self.assertEqual(state.lives, 3)
 
-                # Exercise dying + game over drawing
+                # Exercise dying + last-life game over drawing
                 state.lives = 1
                 state.bolts.append(
-                    g["Bolt"](
+                    g_mod.Bolt(
                         x=state.sleigh.x + 16,
                         y=state.sleigh.y + 8,
                         prev_x=state.sleigh.x + 16,
@@ -206,19 +206,126 @@ class CodeMakerProjectTest(unittest.TestCase):
                         speed_x=3.0,
                     )
                 )
-                step(state, controls_cls())
+                g_mod.step_game(state, g_mod.Controls())
                 self.assertEqual(state.mode, "dying")
-                draw_game(state)
+                r_mod.draw_game(state)
                 for _ in range(23):
-                    step(state, controls_cls())
+                    g_mod.step_game(state, g_mod.Controls())
                 self.assertEqual(state.mode, "game_over")
-                draw_game(state)
+                r_mod.draw_game(state)
 
-            with (
-                chdir(project),
-                patch.object(pyxel, "init", partial(pyxel.init, headless=True)),
-                patch.object(pyxel, "run", side_effect=run_packaged_checks) as run,
-            ):
-                runpy.run_path(startup, run_name="__main__")
-                run.assert_called_once()
-                self.assertIn("globals", captured_ns)
+            saved_path = list(sys.path)
+            _clear_project_modules()
+            sys.path.insert(0, str(project))
+            try:
+                init_fn = (
+                    (lambda *a, **kw: None)
+                    if getattr(pyxel, "width", 0) > 0
+                    else partial(pyxel.init, headless=True)
+                )
+                with (
+                    chdir(project),
+                    patch.object(pyxel, "init", init_fn),
+                    patch.object(pyxel, "run", side_effect=run_packaged_checks) as run,
+                ):
+                    runpy.run_path(startup, run_name="__main__")
+                    run.assert_called_once()
+            finally:
+                sys.path[:] = saved_path
+                _clear_project_modules()
+
+    def test_disposable_zip_rebind_tuning_and_sprite_round_trip(self) -> None:
+        """Verify key rebind, tuning edit, sprite pixel, modules, audio, and credits survive re-archiving."""
+        subprocess.run([ROOT / "scripts/package.sh"], cwd=ROOT, check=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            edit_dir = tmp_path / "edit"
+            reload_dir = tmp_path / "reload"
+            saved_zip = tmp_path / "saved-copy.zip"
+
+            with ZipFile(ROOT / "artifacts/santa-vs-aliens.zip") as archive:
+                archive.extractall(edit_dir)
+            (project,) = edit_dir.iterdir()
+
+            # Apply key rebind and roof-score edit in main.py
+            main_py = project / "main.py"
+            src = main_py.read_text()
+            self.assertIn("KEY_DROP = pyxel.KEY_Z", src)
+            self.assertIn("SCORE_ROOF = 100", src)
+            main_py.write_text(
+                src.replace("KEY_DROP = pyxel.KEY_Z", "KEY_DROP = pyxel.KEY_C").replace(
+                    "SCORE_ROOF = 100", "SCORE_ROOF = 123"
+                )
+            )
+
+            # Edit pixel (2, 1) in Bank 0 of my_resource.pyxres
+            if getattr(pyxel, "width", 0) == 0:
+                pyxel.init(160, 120, headless=True)
+            res_path = project / "my_resource.pyxres"
+            pyxel.load(str(res_path))
+            pyxel.images[0].pset(2, 1, 10)
+            pyxel.save(str(res_path))
+
+            # Repackage into a fresh ZIP and reload in a separate directory
+            with ZipFile(saved_zip, "w") as out_zip:
+                for path in sorted(project.rglob("*")):
+                    if path.is_file():
+                        out_zip.write(path, path.relative_to(edit_dir))
+
+            with ZipFile(saved_zip) as archive:
+                archive.extractall(reload_dir)
+            (reloaded,) = reload_dir.iterdir()
+
+            for mod in EXPECTED_MODULES:
+                self.assertTrue((reloaded / mod).is_file(), f"Lost {mod}")
+            for rel in EXPECTED_AUDIO_FILES:
+                self.assertTrue((reloaded / rel).is_file(), f"Lost {rel}")
+            self.assertTrue((reloaded / "CREDITS.txt").is_file())
+
+            def verify_reloaded(update, draw):
+                self.assertEqual(pyxel.images[0].pget(2, 1), 10)
+                s_mod = sys.modules["settings"]
+                g_mod = sys.modules["game"]
+                main_ns = update.__globals__
+                cfg = main_ns["SETTINGS"]
+                self.assertEqual(cfg.key_drop, pyxel.KEY_C)
+                self.assertEqual(cfg.score_roof, 123)
+                self.assertEqual(
+                    s_mod.controls_hint_text(cfg), "ARROWS:FLY  C:GIFT  X:LASER"
+                )
+
+                # Confirm old key Z does not drop and new key C does drop
+                with (
+                    patch.object(pyxel, "btn", return_value=False),
+                    patch.object(pyxel, "btnp", side_effect=lambda k: k == pyxel.KEY_Z),
+                ):
+                    self.assertFalse(main_ns["read_controls"](cfg).drop)
+                with (
+                    patch.object(pyxel, "btn", return_value=False),
+                    patch.object(pyxel, "btnp", side_effect=lambda k: k == pyxel.KEY_C),
+                ):
+                    self.assertTrue(main_ns["read_controls"](cfg).drop)
+
+                # Confirm roof landing awards 123 points
+                state = main_ns["GAME"]
+                g_mod.start_new_campaign(state)
+                state.houses = [g_mod.House(route_x=64.0, y=88.0, variant=0)]
+                state.gifts = [g_mod.Gift(x=78.0, y=94.5, prev_x=78.0, prev_y=94.5)]
+                g_mod.step_game(state, g_mod.Controls())
+                self.assertEqual(state.score, 123)
+                draw()
+
+            saved_path = list(sys.path)
+            _clear_project_modules()
+            sys.path.insert(0, str(reloaded))
+            try:
+                with (
+                    chdir(reloaded),
+                    patch.object(pyxel, "init", lambda *a, **kw: None),
+                    patch.object(pyxel, "run", side_effect=verify_reloaded) as run,
+                ):
+                    runpy.run_path("main.py", run_name="__main__")
+                    run.assert_called_once()
+            finally:
+                sys.path[:] = saved_path
+                _clear_project_modules()
