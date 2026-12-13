@@ -10,7 +10,13 @@ I wanted the timing of a *Paperboy* delivery and the freedom to move around inco
 
 I also wanted a student to be able to hand someone the game and say, “Try changing that.” Pyxel lets the same project run on a desktop, on a web page and in the Code Maker browser editor. The settings at the top of `src/main.py` let a student change the controls, gift speed, scoring and quotas. The resource editor lets them repaint the sleigh. The game rules live in sibling modules that travel with their edits. [Game spec](docs/game-spec.md) · [Architecture](docs/architecture/README.md)
 
-## Run it locally
+## Play or remix in a browser
+
+Open the arcade link your teacher or a classmate shared and choose **Play the game**. Click the player to start Pyxel, then press **Enter** at the title screen. The **arrow keys** steer the sleigh, **Z** drops a present and **X** fires Rudolph’s laser.
+
+To change the game you just played, go back to the arcade page and choose **Download the project ZIP**. In Pyxel Code Maker, choose **Load → File**, select that ZIP and press **Run**. [Open Pyxel Code Maker](https://kitao.dev/pyxel/code-maker/) · [Try a remix](docs/technical-writeups/share-and-remix.md)
+
+## Run the desktop game
 
 From the repository root on macOS or Linux, run the following with uv installed. The project uses Python 3.14 and pins Pyxel to 3.0.6. [Install uv](https://docs.astral.sh/uv/getting-started/installation/)
 
@@ -19,20 +25,18 @@ From the repository root on macOS or Linux, run the following with uv installed.
 uv run --locked pyxel run src/main.py
 ```
 
-Press **Enter** to start or continue. Use the **arrow keys** to steer, **Z** to drop a present and **X** to fire. **Esc** closes the desktop game. To run the formatting, lint and integration checks, use `./scripts/check.sh`.
+The desktop game uses the same controls. Press **Esc** to close it. To run the formatting, lint and integration checks, use `./scripts/check.sh`.
 
-## Play or remix in a browser
+## Preview the site locally
 
-To preview the arcade page, build the site with uv and rsync available, then serve the generated directory.
+To build the arcade page from the repository, run these commands with uv and rsync available.
 
 ```sh
 ./scripts/build-site.sh
 uv run --locked python -m http.server 8000 --directory artifacts/site
 ```
 
-Open the [local arcade page](http://localhost:8000/) and choose **Play the game**. The browser fetches the Pyxel runtime on startup. The same directory can be published on GitHub Pages. [Hosting instructions](docs/technical-writeups/hosting.md)
-
-For an editable copy, choose **Download the project ZIP** on the arcade page. In Code Maker choose **Load → File**, select the ZIP and press **Run**. To build just that download locally, run `./scripts/package.sh`. It writes `artifacts/santa-vs-aliens.zip`. [Open Pyxel Code Maker](https://kitao.dev/pyxel/code-maker/) · [Share a remix](docs/technical-writeups/share-and-remix.md)
+Open the local page to try the player and download the editable project. The browser fetches the Pyxel runtime on startup. To build just the ZIP, run `./scripts/package.sh`. It writes `artifacts/santa-vs-aliens.zip`. [Local arcade page](http://localhost:8000/) · [GitHub Pages hosting instructions](docs/technical-writeups/hosting.md)
 
 ## Repository layout
 
