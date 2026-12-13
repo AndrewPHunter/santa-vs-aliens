@@ -26,7 +26,7 @@ code editor and run it again to see the edit.
 
 | Path | Purpose |
 | --- | --- |
-| `src/santa-vs-aliens/` | Python entry point and editable Pyxel resource bank |
+| `src/santa-vs-aliens/` | Python entry point, editable Pyxel resource bank, packaged audio, and [audio credits](src/santa-vs-aliens/CREDITS.txt) |
 | `scripts/` | Set up the environment, package the game, and run checks |
 | `tests/integration/` | Exercise the packaged project with the Pyxel runtime |
 | `docs/` | Architecture, development instructions, research, and technical writeups |

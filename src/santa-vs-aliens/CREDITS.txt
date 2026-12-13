@@ -1,0 +1,108 @@
+Santa vs Aliens - Audio Credits and Attribution
+===============================================
+
+All third-party audio packaged in this project is used under verified CC BY 4.0
+or CC0 1.0 releases. Original source URLs and license URLs are included in plain
+text so attribution survives extraction from a Pyxel Code Maker ZIP.
+
+
+1. Flight Route Music Loop
+--------------------------
+In-game cue:       Route flight background music (channel 0, sound slot 0)
+Packaged file:     audio/snowy_hill.wav
+Work title:        "Snowy Hill" (Short Loop) / OpenGameArt release:
+                   "Nintendo Style - Upbeat Music Loop 05"
+Creator credit:    PlayOnLoop.com
+Original release:  POL-snowy-hill-short.wav inside POL-snowy-hill-short.zip
+Source URLs:       https://opengameart.org/content/nintendo-style-upbeat-music-loop-05
+                   https://www.playonloop.com/2013-music-loops/snowy-hill/
+License:           Creative Commons Attribution 4.0 International (CC BY 4.0)
+License URL:       https://creativecommons.org/licenses/by/4.0/
+Changes made:      Downmixed from stereo 44.1 kHz to mono 22.05 kHz 16-bit PCM WAV
+                   and attenuated by -4 dB to balance with gameplay sound effects.
+                   Loop duration (17.45 s) preserved without trimming.
+
+
+2. Present Release
+------------------
+In-game cue:       Present dropped from sleigh (channel 3, sound slot 1)
+Packaged file:     audio/drop_001.ogg
+Work title:        Interface Sounds (1.0)
+Creator credit:    Kenney (www.kenney.nl)
+Original release:  Audio/drop_001.ogg inside kenney_interfaceSounds.zip
+Source URL:        https://opengameart.org/content/interface-sounds
+License:           Creative Commons Zero 1.0 Universal (CC0 1.0)
+License URL:       https://creativecommons.org/publicdomain/zero/1.0/
+Original notice:   Interface Sounds (1.0), Created/distributed by Kenney (www.kenney.nl),
+                   Creation date: 11-02-2020. License: Creative Commons Zero, CC0.
+Changes made:      Unmodified recording.
+
+
+3. Roof Delivery
+----------------
+In-game cue:       Present lands on an unlit house roof (channel 3, sound slot 2)
+Packaged file:     audio/confirmation_001.ogg
+Work title:        Interface Sounds (1.0)
+Creator credit:    Kenney (www.kenney.nl)
+Original release:  Audio/confirmation_001.ogg inside kenney_interfaceSounds.zip
+Source URL:        https://opengameart.org/content/interface-sounds
+License:           Creative Commons Zero 1.0 Universal (CC0 1.0)
+License URL:       https://creativecommons.org/publicdomain/zero/1.0/
+Original notice:   Interface Sounds (1.0), Created/distributed by Kenney (www.kenney.nl),
+                   Creation date: 11-02-2020. License: Creative Commons Zero, CC0.
+Changes made:      Unmodified recording.
+
+
+4. Chimney Precision Bonus
+--------------------------
+In-game cue:       Present enters a chimney opening (channel 3, sound slot 3)
+Packaged file:     audio/confirmation_002.ogg
+Work title:        Interface Sounds (1.0)
+Creator credit:    Kenney (www.kenney.nl)
+Original release:  Audio/confirmation_002.ogg inside kenney_interfaceSounds.zip
+Source URL:        https://opengameart.org/content/interface-sounds
+License:           Creative Commons Zero 1.0 Universal (CC0 1.0)
+License URL:       https://creativecommons.org/publicdomain/zero/1.0/
+Original notice:   Interface Sounds (1.0), Created/distributed by Kenney (www.kenney.nl),
+                   Creation date: 11-02-2020. License: Creative Commons Zero, CC0.
+Changes made:      Unmodified recording.
+
+
+5. Rudolph's Nose Laser
+-----------------------
+In-game cue:       Nose laser fired (channel 2, sound slot 4)
+Packaged file:     audio/laser4.wav
+Work title:        63 Digital sound effects (Digital SFX Set)
+Creator credit:    Kenney Vleugels (www.kenney.nl)
+Original release:  laser4.mp3 inside Digital_SFX_Set.zip
+Source URL:        https://opengameart.org/node/12493
+License:           Creative Commons Zero 1.0 Universal (CC0 1.0)
+License URL:       https://creativecommons.org/publicdomain/zero/1.0/
+Original notice:   Digital SFX set by Kenney Vleugels (www.kenney.nl).
+Changes made:      Converted from MP3 to mono 22.05 kHz 16-bit PCM WAV for Pyxel
+                   PCM playback, trimmed to 0.12 s - 0.68 s to remove leading and
+                   trailing silence, and gained +14 dB to match gameplay SFX levels.
+
+
+6. UFO Destruction Explosion
+----------------------------
+In-game cue:       Nose laser destroys a live UFO (channel 2, sound slot 5)
+Packaged file:     audio/explosion.wav
+Work title:        Explosion
+Creator credit:    Kutejnikov
+Original release:  explosion_1.wav (listed as explosion.wav on release page)
+Source URL:        https://opengameart.org/content/explosion-8
+License:           Creative Commons Zero 1.0 Universal (CC0 1.0)
+License URL:       https://creativecommons.org/publicdomain/zero/1.0/
+Changes made:      Resampled from 44.1 kHz to 22.05 kHz mono 16-bit PCM WAV and
+                   trimmed to 0.69 s to remove trailing silence.
+
+
+7. Original Pyxel Synthesizer Cues (my_resource.pyxres)
+-------------------------------------------------------
+Created directly for Santa vs Aliens in the editable Pyxel resource bank:
+- Sound slot 10 (channel 1): Incoming UFO fire charging warning chirp
+- Sound slot 11 (channel 2): Sleigh crash / Santa's death burst
+- Sound slots 12-13, Music slot 0: Neighborhood level clear fanfare
+- Sound slots 14-15, Music slot 1: Campaign victory fanfare
+- Sound slots 16-17, Music slot 2: Game over phrase
