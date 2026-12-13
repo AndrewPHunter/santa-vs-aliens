@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pyxel
+
 from audio import dispatch_audio, load_pcm_audio
 from game import Controls, GameState, step_game
 from render import draw_game

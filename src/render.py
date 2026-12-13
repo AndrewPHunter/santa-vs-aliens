@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 
 import pyxel
+
 from game import (
     SANTA_H,
     SANTA_W,

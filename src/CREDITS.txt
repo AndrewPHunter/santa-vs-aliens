@@ -6,6 +6,11 @@ or CC0 1.0 releases. Original source URLs and license URLs are included in plain
 text so attribution survives extraction from a Pyxel Code Maker ZIP.
 
 
+The original Santa vs Aliens project is released under the MIT License (see
+LICENSE.txt in the download). The recordings below retain their respective
+licenses. The licenses/ folder includes the CC BY 4.0 and CC0 1.0 texts and
+the original MIT notice for Pyxel, the game engine.
+
 1. Flight Route Music Loop
 --------------------------
 In-game cue:       Route flight background music (channel 0, sound slot 0)

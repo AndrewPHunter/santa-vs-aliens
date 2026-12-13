@@ -1,18 +1,14 @@
-# Sound effects for Santa vs Aliens
+# Where to find free sound effects and ambience
 
-These are candidates for the events in the [game spec](../game-spec.md). The suggestions are based on the source descriptions and file listings. Audition the sounds together before choosing which to use.
+An inventory click should be short enough to hear twice in quick succession. Rain in a forest may need to run for a whole level. A door closing in the next room depends as much on the echo as it does on the latch. Searching for the action, material and space, such as “footsteps on gravel,” gives you something more useful to compare than searching for “game sound.”
 
-| Game event | Candidate file | Creator and rights | Source |
-| --- | --- | --- | --- |
-| Present release | `Audio/drop_001.ogg` from Interface Sounds. Try it as a short cue when the gift leaves the sleigh. | Kenney, CC0 1.0 | [Kenney’s Interface Sounds release](https://opengameart.org/content/interface-sounds) |
-| Roof delivery and chimney bonus | `Audio/confirmation_001.ogg` from Interface Sounds for a successful roof delivery. Audition `Audio/confirmation_002.ogg` as a distinct cue for the chimney precision bonus. | Kenney, CC0 1.0 | [Kenney’s Interface Sounds release](https://opengameart.org/content/interface-sounds) |
-| Rudolph’s nose laser | `laser4.mp3` from Digital SFX Set. This is one of Kenney’s synthesized laser sounds. | Kenney, CC0 1.0 | [Kenney’s Digital SFX Set release](https://opengameart.org/node/12493) |
-| Laser hits a UFO | `explosion.wav`, described by its creator as an 8-bit explosion. Try it on the confirmed hit so the firing sound and its result are easy to distinguish. | Kutejnikov, CC0 1.0 | [Kutejnikov’s Explosion release](https://opengameart.org/content/explosion-8) |
+| Source | What it offers | How the download can travel |
+| --- | --- | --- |
+| [**Freesound**](https://freesound.org/search/) | Individual recordings, synthesized sounds and packs from many contributors. A good place to compare materials, outdoor ambience or different takes on one action. One contributor made convincing footsteps by striking a bag of gravel. | The license belongs to each upload. The gravel recording is CC0. Others require attribution or limit commercial use. Free downloads require an account. [Gravel recording](https://freesound.org/people/MalikArsYasakani/sounds/849769/) · [Account and license FAQ](https://freesound.org/help/faq/) |
+| [**Kenney**](https://kenney.nl/assets) | Consistent packs for impacts, interface feedback and RPG actions. This is a practical starting point when a game needs several variations that sound related. | The *Impact Sounds* and *RPG Audio* packs are CC0. They can travel with editable source, and students can trim or combine the sounds. [Impact Sounds](https://kenney.nl/assets/impact-sounds) · [RPG Audio](https://kenney.nl/assets/rpg-audio) |
+| [**OpenGameArt**](https://opengameart.org/) | Contributors post recordings grouped around a task or setting. The beach pack pairs a splash and footsteps in sand, a useful combination for a shoreline or fishing game. | That release is CC0. On other releases the license and creator’s attribution notice appear alongside the files. [Beach effects](https://opengameart.org/content/water-splash-and-sand-footsteps) · [Catalog FAQ](https://opengameart.org/content/faq) |
+| [**Sonniss GameAudioGDC**](https://sonniss.com/gameaudiogdc/) | Free collections from professional sound libraries. The bundle track lists are useful for finding production recordings when the scene calls for a machine, vehicle or environment. | The bundle has its own license. It permits effects in finished games and restricts supplying them as reusable effects in project templates. For an editable classroom ZIP, choose a release that permits handing the individual files to a classmate, or have the classmate obtain these from Sonniss. [Bundle archive](https://sonniss.com/gameaudiogdc/) · [Bundle license](https://sonniss.com/gdc-bundle-license/) |
 
-The Interface Sounds and Digital SFX Set filenames are from the ZIP archives attached to Kenney’s OpenGameArt releases. The Digital SFX Set page describes WAV audio, but the ZIP lists the laser candidate as MP3. The Explosion page lists its WAV directly.
+## What the delivery game used
 
-[CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) permits copying, modifying, and distributing these sounds, including in commercial projects. Attribution is optional. If a candidate is adopted, a credit can record the creator, source, exact file, and any changes.
-
-- “Interface Sounds” (`Audio/drop_001.ogg`, `Audio/confirmation_001.ogg`, `Audio/confirmation_002.ogg`) by Kenney, CC0 1.0. [Source](https://opengameart.org/content/interface-sounds)
-- “63 Digital sound effects” (`laser4.mp3`) by Kenney, CC0 1.0. [Source](https://opengameart.org/node/12493)
-- “Explosion” (`explosion.wav`) by Kutejnikov, CC0 1.0. [Source](https://opengameart.org/content/explosion-8)
+A roof and a chimney both count as successful deliveries. Two related confirmations let the player hear which one scored while looking ahead to the next house. The demo uses Kenney’s `drop_001.ogg`, `confirmation_001.ogg` and `confirmation_002.ogg` for the parcel and its two outcomes. A separate Kenney release supplies `laser4.mp3`, converted and trimmed for the shot. Kutejnikov’s *Explosion* supplies the hit. All five source effects are CC0. The project credits identify the original pack and any changes to each recording. [Interface sounds](https://opengameart.org/content/interface-sounds) · [Digital sound effects](https://opengameart.org/node/12493) · [Explosion](https://opengameart.org/content/explosion-8) · [Shipped credits](../../src/CREDITS.txt)

@@ -12,7 +12,7 @@ Keep the sky darkest and the distant houses subdued. Use the lightest values for
 
 ## Palette and packing
 
-Use the 16 default colors in Pyxel 3.0.6. The table uses hexadecimal bank indices. Reserve index 0 as the transparent color for sprite blits. Use deep navy for dark outlines that must stay visible. [Versioned engine palette](https://github.com/kitao/pyxel/blob/v3.0.6/crates/pyxel-core/src/settings.rs)
+The game uses the 16 default colors in Pyxel 3.0.6. The table uses hexadecimal bank indices. Reserve index 0 as the transparent color for sprite blits. Use deep navy for dark outlines that must stay visible. [Versioned engine palette](https://github.com/kitao/pyxel/blob/v3.0.6/crates/pyxel-core/src/settings.rs)
 
 | Role | Palette indices and color values |
 | --- | --- |
@@ -22,7 +22,7 @@ Use the 16 default colors in Pyxel 3.0.6. The table uses hexadecimal bank indice
 | Reindeer, harness, brick | 4 chestnut `#8B4852`, 9 ochre `#D38441`, F peach `#EDC7B0` |
 | Saucer and alien | 3 teal `#19959C`, B mint `#70C6A9`, D silver `#A3A3A3`, 2 plum `#7E2072` |
 
-Campaign sprite layout for Neon. Coordinates are top-left pixel positions in 256 × 256 image banks. Successive frames run horizontally in equal cells. The origins in the notes are local to one frame.
+The shipped resource bank uses the following layout. Coordinates are top-left pixel positions in 256 × 256 image banks. Successive frames run horizontally in equal cells. The origins in the notes are local to one frame.
 
 | Sprite | Bank | First x, y | Cell | Frames | Direction for the artist |
 | --- | --- | --- | --- | --- | --- |
@@ -40,10 +40,12 @@ Give the three house variants distinct profiles: a broad cottage, tall row house
 
 Draw the laser as a short horizontal stroke starting at the nose anchor. Keep its bright center thin enough that the next saucer and the roof below remain visible. Compare the entire team and a house side by side at 160 × 120 before adding face details.
 
-## Sprite generation brief for Neon
+The [sprite research](research/sprites.md) compares external sheets and authoring tools. The [collision writeup](technical-writeups/algorithms.md) explains why changed roof silhouettes need matching contact surfaces.
 
-Use the cover as a character and color reference. Generate one sprite family at a time with this request, substituting the subject, frame size, count, and anchors from the table.
+## Web edition of the cover
 
-> Make a flat side-view pixel sprite strip of [subject] for a snowy arcade delivery game. Face right. Use [frame count] equally spaced cells of [width × height], ordered left to right. Keep [anchors] fixed across frames. Draw with hard-edged clusters, flat palette colors, and a solid black transparency key. Keep each silhouette inside its cell. Show only the sprite strip; omit captions, dividers, shadows on the ground, and perspective.
+Keep the original painting in `docs/assets/`. The landing page uses a smaller WebP copy so a player can see the cover before downloading the game. To refresh that copy after changing the painting, run this from the repository root.
 
-Generated previews may have uneven cells, blended colors, or inconsistent poses. Inspect each pose at native size, align the anchors, snap the colors to the table, and pack the final cells at the specified coordinates. Scale previews by integer multiples with nearest-neighbor sampling. On desktop, import the prepared sheet into its designated image bank with `Image.load(x, y, filename, include_colors=False)`, preserve the other banks, and save the resource. Open it in Code Maker’s resource editor to verify the black key around the antlers, the visible chimney mouth, and both animation frames. [Pyxel image API](https://github.com/kitao/pyxel/blob/v3.0.6/python/pyxel/__init__.pyi) · [Pyxel Image Editor](https://github.com/kitao/pyxel/blob/v3.0.6/docs/editor-manual.md#image-editor)
+```sh
+cwebp -q 84 docs/assets/santa-vs-aliens-cover.png -o site/public/cover.webp
+```

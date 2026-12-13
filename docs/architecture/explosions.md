@@ -2,15 +2,9 @@
 
 At 160 × 120, the first frame tells the player *what was hit*. The following frames show what came apart. A saucer breaks into two spinning pieces of rim while play continues. Santa’s crash holds the route still long enough to see the runner, parcels, and snow fly apart.
 
-## Technique and sources
-
-*Space Invaders* removes a killed alien from play, draws an explosion sprite, and clears it when a timer expires. Its player death has a separate timer for changing blow-up sprites. *Asteroids* moves the broken pieces of the player ship with per-piece velocities. These two 8-bit games supply the precedents for separating a hit from its visible aftermath and giving fragments their own motion. [Space Invaders disassembly, routines at 151F and 0296](https://www.computerarcheology.com/Arcade/SpaceInvaders/Code.html) · [Asteroids disassembly, DoShipExplsn](https://6502disassembly.com/va-asteroids/Asteroids.html)
-
-Fabien Sanglard describes Doom’s animation states as a sprite frame, a duration in engine ticks, an action, and a successor. The released Doom source gives the rocket explosion three successive holds of 8, 6, and 4 ticks, with its explosion action on entry to the first state. We use the table-driven timing idea. The 30 Hz schedules, palette choices, and fragment velocities below are specific to Santa vs Aliens. [Game Engine Black Book: DOOM, Artificial Intelligence](https://github.com/fabiensanglard/gebbdoom/blob/master/src/software_ia.tex#L20-L40) · [id Software’s explosion states](https://github.com/id-Software/DOOM/blob/master/linuxdoom-1.10/info.c#L263-L265)
-
 ## Sprite sequence
 
-A confirmed hit in `update()` retires the actor’s live hitbox and emits one burst at its screen-space hull center at impact. Store the effect kind, center, and integer age. Age 0 is drawable on the collision tick. Increment existing effects once per subsequent update. The first exclusive end tick greater than the age selects the cell. On reaching the last end tick, expire the effect. Each saucer has its own clock. Santa’s burst age is also the dying-state clock.
+A confirmed hit in `update()` retires the actor’s live hitbox and emits one burst at its screen-space hull center at the end of the collision tick. Store the effect kind, center, and integer age. Age 0 is drawable on the collision tick. Increment existing effects once per subsequent update. The first exclusive end tick greater than the age selects the cell. On reaching the last end tick, expire the effect. Each saucer has its own clock. Santa’s burst age is also the dying-state clock.
 
 | Burst | Ages and cells, in order | Bank 0 strip | Visual beat |
 | --- | --- | --- | --- |
@@ -42,3 +36,7 @@ Draw rim and runner pieces as three-pixel strokes. Cycle through horizontal, ris
 - For a saucer hit centered at (80, 40), the right rim starts at (84, 40) on age 2 and reaches (89, 36) on age 6. Age 9 still draws cell 2. Age 10 draws neither cel nor fragments.
 - Start a second saucer burst three ticks after the first. On that tick, the first shows cell 1 and the second shows cell 0. Two laser hits on the same live saucer create one burst, one cue, and one score award.
 - On a last-life crash, age 22 still shows the dying sleigh’s final cel. The next tick enters game over. Repeated draws at any age yield the same pixels, remaining lives, and score. With sound muted, the separated teal rim and tumbling gift parcels distinguish the two bursts.
+
+## Design references
+
+The separate hit timer, moving fragments and unequal frame holds have precedents in *Space Invaders*, *Asteroids* and the animation states discussed in Fabien Sanglard’s *Game Engine Black Book: DOOM*. The schedules and velocities above belong to this game. The research note collects the primary sources under **Historical and implementation sources for deeper study**. [Collision and animation reading](../research/game-algorithms.md)

@@ -42,7 +42,7 @@ class HouseProfile:
 
 
 # Every roof surface and chimney opening matches the non-transparent painted
-# pixels in src/santa-vs-aliens/my_resource.pyxres Bank 1.
+# pixels in src/my_resource.pyxres Bank 1.
 HOUSE_PROFILES: tuple[HouseProfile, ...] = (
     # Variant 0: Tinsel Lane — Broad Detached Cottage (pitched snowy roof)
     HouseProfile(
