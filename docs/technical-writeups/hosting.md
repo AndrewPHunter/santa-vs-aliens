@@ -2,6 +2,12 @@
 
 I wanted students to be able to send someone a game they had made. Asking the recipient to install Python would get in the way of that first playthrough. Pyxel can package the Python, artwork and recordings, then export a page that runs the package in a browser. That lets the website and the game live on the same static host.
 
+## Try the published example
+
+Start with the arcade page when sharing the demo with students. Choose **Play the game**, click the player, then press **Enter** to start Santa’s route. To try a remix, choose **Download the project ZIP** on the same page, open it in Pyxel Code Maker with **Load → File**, and press **Run**. [Live Santa vs Aliens arcade](https://andrewphunter.github.io/santa-vs-aliens/) · [Open Pyxel Code Maker](https://kitao.dev/pyxel/code-maker/)
+
+The public repository includes the Python game, the editable sprite and sound bank, and the workflow that publishes both the player and the ZIP. [Santa vs Aliens on GitHub](https://github.com/AndrewPHunter/santa-vs-aliens)
+
 ## Run the game on a development machine
 
 From the repository root, bootstrap the locked environment and point Pyxel at the same entry point Code Maker opens. The desktop build uses Python 3.14 and Pyxel 3.0.6. Press Enter at the title to start the first route. [Installing uv](https://docs.astral.sh/uv/getting-started/installation/)
@@ -28,4 +34,4 @@ The build uses the same archive twice. Pyxel writes one project folder with a ma
 
 In the GitHub repository, select **Settings → Pages → Build and deployment → Source → GitHub Actions**. A push to `main` or a manual run of **Publish game to GitHub Pages** checks the game, builds `artifacts/site/` and deploys that directory. The deployment URL opens the cover page. The relative path `play/` opens the game directly, including when the site sits under a fork’s repository name. [Repository workflow](../../.github/workflows/pages.yml) · [GitHub Pages workflow documentation](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
 
-The game files come from the static host. The exported player still fetches its versioned Pyxel loader from `kitao.dev` and Pyodide dependencies from `cdn.jsdelivr.net`. The local Pages-style build ran in desktop Chrome. To establish that the same links work for a student on a managed Chromebook, the device check is to start a route, listen for a delivery, download the ZIP and load it in Code Maker using the student account. [Versioned loader](https://kitao.dev/pyxel/3.0.6/pyxel.js)
+The game files come from the static host. The exported player still fetches its versioned Pyxel loader from `kitao.dev` and Pyodide dependencies from `cdn.jsdelivr.net`. The published player and a remix of its downloadable ZIP both ran in desktop Chrome. To establish that the same links work for a student on a managed Chromebook, the device check is to start a route, listen for a delivery, download the ZIP and load it in Code Maker using the student account. [Versioned loader](https://kitao.dev/pyxel/3.0.6/pyxel.js)
