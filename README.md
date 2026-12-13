@@ -12,6 +12,8 @@ I also wanted a student to be able to hand someone the game and say, “Try chan
 
 ## Play or remix in a browser
 
+[Open the arcade page](https://andrewphunter.github.io/santa-vs-aliens/) · [Play the game](https://andrewphunter.github.io/santa-vs-aliens/play/) · [Download the editable ZIP](https://andrewphunter.github.io/santa-vs-aliens/santa-vs-aliens.zip)
+
 Open the arcade link your teacher or a classmate shared and choose **Play the game**. Click the player to start Pyxel, then press **Enter** at the title screen. The **arrow keys** steer the sleigh, **Z** drops a present and **X** fires Rudolph’s laser.
 
 To change the game you just played, go back to the arcade page and choose **Download the project ZIP**. In Pyxel Code Maker, choose **Load → File**, select that ZIP and press **Run**. [Open Pyxel Code Maker](https://kitao.dev/pyxel/code-maker/) · [Try a remix](docs/technical-writeups/share-and-remix.md)
