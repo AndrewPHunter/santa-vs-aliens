@@ -27,12 +27,14 @@ from settings import (
     LASER_W,
     MODE_DYING,
     MODE_LEVEL_CLEAR,
+    MODE_PAUSED,
     MODE_PLAYING,
     MODE_TITLE,
     MODE_VICTORY,
     SCREEN_H,
     SCREEN_W,
     controls_hint_lines,
+    pause_resume_text,
     start_prompt_text,
 )
 
@@ -256,15 +258,19 @@ def _draw_effects(state: GameState) -> None:
 
 def _draw_hud(state: GameState) -> None:
     level = state.current_level()
+    total_houses = len(state.houses)
+    quota_met = state.level_deliveries >= level.quota
+
     pyxel.rect(0, 0, SCREEN_W, HUD_H, 1)
     pyxel.line(0, HUD_H - 1, SCREEN_W - 1, HUD_H - 1, 5)
 
-    pyxel.text(3, 2, f"L{level.number}", 7)
+    pyxel.text(2, 2, f"L{level.number}", 7)
 
-    quota_col = 11 if state.level_deliveries >= level.quota else 10
-    pyxel.text(16, 2, f"G:{state.level_deliveries}/{level.quota}", quota_col)
+    deliv_col = 11 if quota_met else 10
+    pyxel.text(13, 2, f"{state.level_deliveries}/{total_houses}", deliv_col)
+    pyxel.text(36, 2, f"Q{level.quota}", 11 if quota_met else 6)
 
-    pyxel.text(64, 2, f"SCR {state.score:05d}", 7)
+    pyxel.text(60, 2, f"SCR {state.score:05d}", 7)
 
     total_pips = max(state.settings.start_lives, state.lives)
     pyxel.text(122, 2, "LV", 6)
@@ -289,6 +295,19 @@ def _draw_center_text(y: int, text: str, col: int, shadow: int | None = None) ->
     pyxel.text(x, y, text, col)
 
 
+def _draw_high_score_rows(
+    state: GameState, start_y: int, highlight_rank: int = -1
+) -> None:
+    if not state.high_scores:
+        _draw_center_text(start_y + 10, "NO HIGH SCORES YET", 6)
+        return
+    for idx, entry in enumerate(state.high_scores):
+        tag = "WIN" if entry.won else f"L{entry.level} "
+        row = f"{idx + 1}. {entry.initials}  {entry.score:05d}  {tag}"
+        col = 10 if idx == highlight_rank else (7 if idx == 0 else 6)
+        _draw_center_text(start_y + idx * 7, row, col)
+
+
 def _draw_title(state: GameState) -> None:
     cfg = state.settings
     _draw_sky_and_scenery("cottage", state.tick * 0.5, state.tick)
@@ -298,6 +317,15 @@ def _draw_title(state: GameState) -> None:
         pyxel.blt(hx, 84, 1, prof.u, prof.v, HOUSE_W, HOUSE_H, 0)
         for wx, wy, ww, wh in prof.windows:
             pyxel.rect(hx + wx, 84 + wy, ww, wh, 10)
+
+    if state.show_title_scores:
+        pyxel.rect(12, 14, 136, 86, 1)
+        pyxel.rectb(12, 14, 136, 86, 10)
+        _draw_center_text(20, "HIGH SCORES", 10, shadow=8)
+        _draw_high_score_rows(state, 34)
+        _draw_center_text(78, "H: BACK", 6)
+        _draw_center_text(88, start_prompt_text(cfg, "TO START"), 7)
+        return
 
     sleigh_frame = (state.tick // 6) % 2
     bob = round(math.sin(state.tick * 0.12) * 2)
@@ -309,9 +337,15 @@ def _draw_title(state: GameState) -> None:
     ufo_bob = round(math.cos(state.tick * 0.15) * 2)
     pyxel.blt(118, 37 + ufo_bob, 0, ufo_frame * SAUCER_W, 16, SAUCER_W, SAUCER_H, 0)
 
-    _draw_center_text(6, "SANTA VS ALIENS", 10, shadow=8)
-    _draw_center_text(16, "DELIVER GIFTS IN 3 TOWNS!", 7, shadow=1)
-    _draw_center_text(24, "MEET EACH QUOTA TO WIN", 6, shadow=1)
+    _draw_center_text(5, "SANTA VS ALIENS", 10, shadow=8)
+    _draw_center_text(14, "DELIVER GIFTS IN 3 TOWNS!", 7, shadow=1)
+    if state.high_scores:
+        top = state.high_scores[0]
+        _draw_center_text(
+            22, f"TOP {top.initials} {top.score:05d} (H:SCORES)", 10, shadow=1
+        )
+    else:
+        _draw_center_text(22, "MEET EACH QUOTA TO WIN", 6, shadow=1)
 
     # Dynamic control hints derived directly from main.py Settings
     move_line, action_line = controls_hint_lines(cfg)
@@ -357,11 +391,12 @@ def _draw_playfield(state: GameState) -> None:
             cel = (state.tick // 6) % 2
             pyxel.blt(ux, uy, 0, cel * SAUCER_W, 16, SAUCER_W, SAUCER_H, 0)
 
-    if state.mode == MODE_PLAYING:
+    active_mode = state.paused_from_mode if state.mode == MODE_PAUSED else state.mode
+    if active_mode == MODE_PLAYING:
         sleigh = state.sleigh
         show_sleigh = True
         if sleigh.invuln_ticks > 0:
-            show_sleigh = (sleigh.invuln_ticks // 3) % 2 == 0
+            show_sleigh = (state.tick // 3) % 2 == 0
         if show_sleigh:
             sx = round(sleigh.x)
             sy = round(sleigh.y)
@@ -372,12 +407,51 @@ def _draw_playfield(state: GameState) -> None:
 
     _draw_effects(state)
 
-    if state.mode == MODE_PLAYING and state.level_banner_ticks > 0:
+    if active_mode == MODE_PLAYING and state.level_banner_ticks > 0:
         pyxel.rect(20, 18, 120, 14, 1)
         pyxel.rectb(20, 18, 120, 14, 10)
         _draw_center_text(22, f"L{level.number}: {level.name}", 7)
 
+    if state.mode == MODE_PAUSED:
+        pyxel.rect(26, 40, 108, 36, 1)
+        pyxel.rectb(26, 40, 108, 36, 10)
+        _draw_center_text(47, "PAUSED", 10, shadow=8)
+        _draw_center_text(60, pause_resume_text(state.settings), 7)
+
     _draw_hud(state)
+
+
+def _draw_initials_entry(state: GameState) -> None:
+    cfg = state.settings
+    _draw_center_text(52, "NEW HIGH SCORE!", 10, shadow=8)
+
+    box_w = 14
+    box_h = 14
+    gap = 6
+    start_x = (SCREEN_W - (3 * box_w + 2 * gap)) // 2
+    box_y = 63
+    for i in range(3):
+        bx = start_x + i * (box_w + gap)
+        active = i == state.initials_cursor
+        border = 10 if active and (state.tick // 8) % 2 == 0 else (7 if active else 5)
+        pyxel.rect(bx, box_y, box_w, box_h, 0)
+        pyxel.rectb(bx, box_y, box_w, box_h, border)
+        pyxel.text(bx + 5, box_y + 4, state.initials_chars[i], 10 if active else 7)
+        if active:
+            cx = bx + box_w // 2
+            pyxel.tri(cx, box_y - 3, cx - 2, box_y - 1, cx + 2, box_y - 1, 10)
+            pyxel.tri(
+                cx,
+                box_y + box_h + 2,
+                cx - 2,
+                box_y + box_h,
+                cx + 2,
+                box_y + box_h,
+                10,
+            )
+
+    _draw_center_text(83, "TYPE OR ARROWS", 6)
+    _draw_center_text(94, start_prompt_text(cfg, "SAVE SCORE"), 10)
 
 
 def _draw_summary_screen(state: GameState) -> None:
@@ -385,13 +459,15 @@ def _draw_summary_screen(state: GameState) -> None:
     level = state.current_level()
     _draw_sky_and_scenery(level.theme, state.distance, state.tick)
 
-    pyxel.rect(10, 14, 140, 92, 1)
-    border = 11 if state.mode in (MODE_LEVEL_CLEAR, MODE_VICTORY) else 8
-    pyxel.rectb(10, 14, 140, 92, border)
-
     if state.mode == MODE_LEVEL_CLEAR:
+        pyxel.rect(10, 14, 140, 92, 1)
+        pyxel.rectb(10, 14, 140, 92, 11)
         _draw_center_text(20, f"{level.name} CLEAR!", 11, shadow=0)
-        _draw_center_text(32, f"DELIVERED: {state.level_deliveries}/{level.quota}", 7)
+        _draw_center_text(
+            32,
+            f"DELIVERED: {state.level_deliveries}/{len(state.houses)} (Q:{level.quota})",
+            7,
+        )
         _draw_center_text(42, f"CHIMNEY BONUS: {state.level_chimneys}", 10)
         _draw_center_text(52, f"UFOS DOWN: {state.level_ufos}", 6)
         _draw_center_text(64, f"SCORE: {state.score}", 7)
@@ -399,36 +475,48 @@ def _draw_summary_screen(state: GameState) -> None:
         next_name = state.levels[state.level_index + 1].name
         _draw_center_text(86, f"NEXT: {next_name}", 10)
         _draw_center_text(96, start_prompt_text(cfg, "CONTINUE"), 7)
-    elif state.mode == MODE_VICTORY:
-        _draw_center_text(20, "CHRISTMAS SAVED!", 10, shadow=8)
-        _draw_center_text(30, "ALL 3 TOWNS DELIVERED!", 11)
-        _draw_center_text(44, f"FINAL SCORE: {state.score}", 7)
-        _draw_center_text(54, f"DELIVERIES: {state.total_deliveries}", 7)
-        _draw_center_text(64, f"CHIMNEY BONUS: {state.total_chimneys}", 10)
-        _draw_center_text(74, f"UFOS DESTROYED: {state.total_ufos}", 6)
-        _draw_center_text(92, start_prompt_text(cfg, "PLAY AGAIN"), 10)
+        return
+
+    # Victory or Game Over (supports inline high-score initials entry & leaderboard)
+    pyxel.rect(8, 10, 144, 100, 1)
+    border = 11 if state.mode == MODE_VICTORY else 8
+    pyxel.rectb(8, 10, 144, 100, border)
+
+    total_houses = state.total_campaign_houses()
+    if state.mode == MODE_VICTORY:
+        _draw_center_text(14, "CHRISTMAS SAVED!", 10, shadow=8)
+        _draw_center_text(23, "ALL 3 TOWNS DELIVERED!", 11)
     else:
-        _draw_center_text(20, "GAME OVER", 8, shadow=0)
+        _draw_center_text(14, "GAME OVER", 8, shadow=0)
         if state.game_over_reason == "missed_quota":
             _draw_center_text(
-                30,
+                23,
                 f"DELIVERIES SHORT ({state.missed_actual}/{state.missed_required})",
                 10,
             )
         else:
-            _draw_center_text(30, "OUT OF LIVES", 14)
-        _draw_center_text(46, f"FINAL SCORE: {state.score}", 7)
-        _draw_center_text(56, f"DELIVERIES: {state.total_deliveries}", 7)
-        _draw_center_text(66, f"CHIMNEY BONUS: {state.total_chimneys}", 10)
-        _draw_center_text(76, f"UFOS DESTROYED: {state.total_ufos}", 6)
-        _draw_center_text(92, start_prompt_text(cfg, "RESTART"), 7)
+            _draw_center_text(23, "OUT OF LIVES", 14)
+
+    _draw_center_text(
+        32, f"SCORE:{state.score}  DELIV:{state.total_deliveries}/{total_houses}", 7
+    )
+    _draw_center_text(40, f"CHIMNEY:{state.total_chimneys}  UFOS:{state.total_ufos}", 6)
+
+    if state.entering_initials:
+        _draw_initials_entry(state)
+    else:
+        _draw_center_text(49, "HIGH SCORES", 10)
+        _draw_high_score_rows(state, 57, highlight_rank=state.last_high_score_rank)
+        verb = "PLAY AGAIN" if state.mode == MODE_VICTORY else "RESTART"
+        col = 10 if state.mode == MODE_VICTORY else 7
+        _draw_center_text(97, start_prompt_text(cfg, verb), col)
 
 
 def draw_game(state: GameState) -> None:
     """Pure renderer for any GameState."""
     if state.mode == MODE_TITLE:
         _draw_title(state)
-    elif state.mode in (MODE_PLAYING, MODE_DYING):
+    elif state.mode in (MODE_PLAYING, MODE_DYING, MODE_PAUSED):
         _draw_playfield(state)
     else:
         _draw_summary_screen(state)

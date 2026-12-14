@@ -37,6 +37,7 @@ TITLE_HINT_MAX_CHARS = 36
 # Modes
 MODE_TITLE = "title"
 MODE_PLAYING = "playing"
+MODE_PAUSED = "paused"
 MODE_DYING = "dying"
 MODE_LEVEL_CLEAR = "level_clear"
 MODE_VICTORY = "victory"
@@ -54,6 +55,7 @@ class Settings:
     key_down: int = pyxel.KEY_DOWN
     key_drop: int = pyxel.KEY_Z
     key_fire: int = pyxel.KEY_X
+    key_pause: int = pyxel.KEY_P
     key_start: int = pyxel.KEY_RETURN
 
     # Flight & projectile tuning
@@ -169,18 +171,24 @@ def move_hint_line(settings: Settings) -> str:
 
 
 def action_hint_line(settings: Settings) -> str:
-    """Build a bounded gift/laser controls hint line."""
+    """Build a bounded gift/laser/pause controls hint line."""
     drop = key_label(settings.key_drop)
     fire = key_label(settings.key_fire)
-    wide = f"GIFT: {drop}   LASER: {fire}"
+    pause = key_label(settings.key_pause)
+
+    wide = f"GIFT:{drop}  LASER:{fire}  PAUSE:{pause}"
     if len(wide) <= TITLE_HINT_MAX_CHARS:
         return wide
-    tight = f"GIFT:{drop} LASER:{fire}"
+    tight = f"GIFT:{drop} LASER:{fire} PAUSE:{pause}"
     if len(tight) <= TITLE_HINT_MAX_CHARS:
         return tight
     c_drop = key_label(settings.key_drop, compact=True)
     c_fire = key_label(settings.key_fire, compact=True)
-    return f"GIFT:{c_drop} LASER:{c_fire}"[:TITLE_HINT_MAX_CHARS]
+    c_pause = key_label(settings.key_pause, compact=True)
+    compact = f"GIFT:{c_drop} LASER:{c_fire} PAUSE:{c_pause}"
+    if len(compact) <= TITLE_HINT_MAX_CHARS:
+        return compact
+    return f"G:{c_drop} L:{c_fire} P:{c_pause}"[:TITLE_HINT_MAX_CHARS]
 
 
 def controls_hint_lines(settings: Settings) -> tuple[str, str]:
@@ -197,3 +205,13 @@ def start_prompt_text(settings: Settings, verb: str = "TO START") -> str:
     c_start = key_label(settings.key_start, compact=True)
     text = f"PRESS {c_start} {verb}" if verb.startswith("TO ") else f"{c_start}: {verb}"
     return text[:TITLE_HINT_MAX_CHARS]
+
+
+def pause_resume_text(settings: Settings) -> str:
+    """Build a bounded resume prompt for the Pause modal."""
+    pause = key_label(settings.key_pause)
+    text = f"PRESS {pause} TO RESUME"
+    if len(text) <= 22:
+        return text
+    c_pause = key_label(settings.key_pause, compact=True)
+    return f"{c_pause}: RESUME"[:22]

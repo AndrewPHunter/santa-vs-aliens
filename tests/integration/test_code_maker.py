@@ -18,6 +18,7 @@ EXPECTED_MODULES = (
     "settings.py",
     "levels.py",
     "game.py",
+    "highscores.py",
     "render.py",
     "audio.py",
 )
@@ -59,7 +60,15 @@ EXPECTED_SPRITE_REGIONS = (
 
 
 def _clear_project_modules() -> None:
-    for name in ("settings", "levels", "game", "render", "audio", "main"):
+    for name in (
+        "settings",
+        "levels",
+        "highscores",
+        "game",
+        "render",
+        "audio",
+        "main",
+    ):
         sys.modules.pop(name, None)
 
 
@@ -103,18 +112,29 @@ class CodeMakerProjectTest(unittest.TestCase):
                 draw()
 
                 g_mod = sys.modules["game"]
+                h_mod = sys.modules["highscores"]
                 r_mod = sys.modules["render"]
                 a_mod = sys.modules["audio"]
                 main_ns = update.__globals__
                 state = main_ns["GAME"]
+                # Keep test runs isolated from the host user_data_dir
+                state.high_score_store = h_mod.MemoryHighScoreStore()
+                state.high_scores = []
 
                 # Confirm sibling modules loaded from extracted ZIP directory
                 self.assertEqual(
                     Path(g_mod.__file__).resolve().parent, project.resolve()
                 )
 
-                # Start campaign and play an active winning run across all 3 levels
+                # Start campaign, test Pause/Resume, and play an active winning run
                 g_mod.step_game(state, g_mod.Controls(enter=True))
+                self.assertEqual(state.mode, "playing")
+                ev_p = g_mod.step_game(state, g_mod.Controls(pause=True))
+                a_mod.dispatch_audio(ev_p, True)
+                self.assertEqual(state.mode, "paused")
+                r_mod.draw_game(state)
+                ev_r = g_mod.step_game(state, g_mod.Controls(pause=True))
+                a_mod.dispatch_audio(ev_r, True)
                 self.assertEqual(state.mode, "playing")
                 r_mod.draw_game(state)
 
@@ -185,9 +205,18 @@ class CodeMakerProjectTest(unittest.TestCase):
                         a_mod.dispatch_audio(ev, True)
                     else:
                         self.assertEqual(state.mode, "victory")
+                        self.assertTrue(state.entering_initials)
+                        r_mod.draw_game(state)
+                        # Enter initials "ACE" and save to high-score board
+                        for ch in "ACE":
+                            g_mod.step_game(state, g_mod.Controls(typed_char=ch))
+                        ev_save = g_mod.step_game(state, g_mod.Controls(enter=True))
+                        a_mod.dispatch_audio(ev_save, True)
+                        self.assertFalse(state.entering_initials)
+                        self.assertEqual(state.high_scores[0].initials, "ACE")
                         r_mod.draw_game(state)
 
-                # Restart from victory
+                # Restart from victory (after saving initials)
                 ev = g_mod.step_game(state, g_mod.Controls(enter=True))
                 a_mod.dispatch_audio(ev, True)
                 self.assertEqual(state.mode, "playing")
@@ -301,7 +330,10 @@ class CodeMakerProjectTest(unittest.TestCase):
                 self.assertEqual(cfg.score_roof, 123)
                 self.assertEqual(
                     s_mod.controls_hint_lines(cfg),
-                    ("FLY U:W D:DOWN L:LEFT R:RIGHT", "GIFT: SPACE   LASER: LSHIFT"),
+                    (
+                        "FLY U:W D:DOWN L:LEFT R:RIGHT",
+                        "GIFT:SPACE  LASER:LSHIFT  PAUSE:P",
+                    ),
                 )
 
                 # Confirm old keys Z/X do not drop/fire and new keys SPACE/LSHIFT/W do

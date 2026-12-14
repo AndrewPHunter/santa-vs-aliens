@@ -6,6 +6,7 @@ import pyxel
 
 from audio import dispatch_audio, load_pcm_audio
 from game import Controls, GameState, step_game
+from highscores import ALPHABET, create_default_store
 from render import draw_game
 from settings import FPS, SCREEN_H, SCREEN_W, Settings
 
@@ -20,6 +21,7 @@ KEY_UP = pyxel.KEY_UP
 KEY_DOWN = pyxel.KEY_DOWN
 KEY_DROP = pyxel.KEY_Z  # Drop a present (e.g. try pyxel.KEY_SPACE or pyxel.KEY_C)
 KEY_FIRE = pyxel.KEY_X  # Fire Rudolph's nose laser
+KEY_PAUSE = pyxel.KEY_P  # Pause / resume flight
 KEY_START = pyxel.KEY_RETURN  # Start / continue / restart
 
 # Flight, projectiles, scoring, and neighborhood quotas
@@ -48,6 +50,7 @@ SETTINGS = Settings(
     key_down=KEY_DOWN,
     key_drop=KEY_DROP,
     key_fire=KEY_FIRE,
+    key_pause=KEY_PAUSE,
     key_start=KEY_START,
     start_lives=START_LIVES,
     player_speed_x=PLAYER_SPEED_X,
@@ -63,6 +66,25 @@ SETTINGS = Settings(
 GAME = GameState(settings=SETTINGS)
 AUDIO_READY = False
 
+_ALNUM_KEYS: tuple[tuple[int, str], ...] = tuple(
+    (getattr(pyxel, f"KEY_{ch}"), ch) for ch in ALPHABET if hasattr(pyxel, f"KEY_{ch}")
+)
+
+
+def _read_typed_char() -> str:
+    try:
+        text = getattr(pyxel, "input_text", "")
+    except AttributeError, RuntimeError:
+        text = ""
+    if isinstance(text, str) and text:
+        for ch in text.upper():
+            if ch in ALPHABET:
+                return ch
+    for code, ch in _ALNUM_KEYS:
+        if pyxel.btnp(code):
+            return ch
+    return ""
+
 
 def read_controls(settings: Settings = SETTINGS) -> Controls:
     start_pressed = pyxel.btnp(settings.key_start)
@@ -75,7 +97,15 @@ def read_controls(settings: Settings = SETTINGS) -> Controls:
         down=pyxel.btn(settings.key_down),
         drop=pyxel.btnp(settings.key_drop),
         fire=pyxel.btnp(settings.key_fire),
+        pause=pyxel.btnp(settings.key_pause),
         enter=start_pressed,
+        scores=pyxel.btnp(pyxel.KEY_H),
+        up_press=pyxel.btnp(pyxel.KEY_UP),
+        down_press=pyxel.btnp(pyxel.KEY_DOWN),
+        left_press=pyxel.btnp(pyxel.KEY_LEFT),
+        right_press=pyxel.btnp(pyxel.KEY_RIGHT),
+        typed_char=_read_typed_char(),
+        backspace=pyxel.btnp(pyxel.KEY_BACKSPACE),
     )
 
 
@@ -91,6 +121,8 @@ def draw() -> None:
 def main() -> None:
     global AUDIO_READY
     pyxel.init(SCREEN_W, SCREEN_H, title="Santa vs Aliens", fps=FPS)
+    GAME.high_score_store = create_default_store()
+    GAME.high_scores = GAME.high_score_store.load()
     pyxel.load("my_resource.pyxres")
     load_pcm_audio()
     AUDIO_READY = True

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -15,6 +16,7 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 import game as G
+import highscores as H
 import levels as L
 import main as M
 import render as R
@@ -723,7 +725,12 @@ class CampaignAndRegressionTest(unittest.TestCase):
 
         self.assertEqual(state.score, (8 + 10 + 12) * state.settings.score_roof)
         self.assertEqual(state.lives, state.settings.start_lives)
+        self.assertTrue(state.entering_initials)
 
+        # Confirm initials to save high score, then press Enter to restart
+        G.step_game(state, G.Controls(enter=True))
+        self.assertFalse(state.entering_initials)
+        self.assertEqual(len(state.high_scores), 1)
         G.step_game(state, G.Controls(enter=True))
         self.assertEqual(state.mode, S.MODE_PLAYING)
         self.assertEqual(state.level_index, 0)
@@ -838,7 +845,7 @@ class ClassroomSettingsTest(unittest.TestCase):
         default_cfg = S.Settings()
         self.assertEqual(
             S.controls_hint_lines(default_cfg),
-            ("FLY: ARROWS", "GIFT: Z   LASER: X"),
+            ("FLY: ARROWS", "GIFT:Z  LASER:X  PAUSE:P"),
         )
 
         # 2. WASD + custom actions + custom tuning
@@ -849,6 +856,7 @@ class ClassroomSettingsTest(unittest.TestCase):
             key_down=pyxel.KEY_S,
             key_drop=pyxel.KEY_SPACE,
             key_fire=pyxel.KEY_F,
+            key_pause=pyxel.KEY_TAB,
             key_start=pyxel.KEY_E,
             score_roof=125,
             gift_speed_y=3.5,
@@ -856,10 +864,11 @@ class ClassroomSettingsTest(unittest.TestCase):
         )
         self.assertEqual(
             S.controls_hint_lines(custom),
-            ("FLY: WASD", "GIFT: SPACE   LASER: F"),
+            ("FLY: WASD", "GIFT:SPACE  LASER:F  PAUSE:TAB"),
         )
         self.assertEqual(S.start_prompt_text(custom, "TO START"), "PRESS E TO START")
         self.assertEqual(S.start_prompt_text(custom, "CONTINUE"), "E: CONTINUE")
+        self.assertEqual(S.pause_resume_text(custom), "PRESS TAB TO RESUME")
 
         # 3. Mixed example: Up=W, others arrows, Drop=Space, Fire=Left Shift
         mixed = S.Settings(
@@ -869,7 +878,7 @@ class ClassroomSettingsTest(unittest.TestCase):
         )
         move_line, action_line = S.controls_hint_lines(mixed)
         self.assertEqual(move_line, "FLY U:W D:DOWN L:LEFT R:RIGHT")
-        self.assertEqual(action_line, "GIFT: SPACE   LASER: LSHIFT")
+        self.assertEqual(action_line, "GIFT:SPACE  LASER:LSHIFT  PAUSE:P")
         for line in (move_line, action_line, S.start_prompt_text(mixed, "TO START")):
             self.assertLessEqual(len(line), S.TITLE_HINT_MAX_CHARS)
             self.assertLessEqual(len(line) * 4, 144)
@@ -882,6 +891,7 @@ class ClassroomSettingsTest(unittest.TestCase):
             key_right=pyxel.KEY_RCTRL,
             key_drop=pyxel.KEY_BACKSPACE,
             key_fire=pyxel.KEY_CAPSLOCK,
+            key_pause=pyxel.KEY_LSHIFT,
             key_start=pyxel.KEY_LSHIFT,
         )
         for line in (
@@ -893,7 +903,7 @@ class ClassroomSettingsTest(unittest.TestCase):
 
         # Verify read_controls honors custom key bindings
         pressed_held = {pyxel.KEY_D, pyxel.KEY_W}
-        pressed_edge = {pyxel.KEY_SPACE, pyxel.KEY_F, pyxel.KEY_E}
+        pressed_edge = {pyxel.KEY_SPACE, pyxel.KEY_F, pyxel.KEY_TAB, pyxel.KEY_E}
         with (
             patch.object(pyxel, "btn", side_effect=lambda k: k in pressed_held),
             patch.object(pyxel, "btnp", side_effect=lambda k: k in pressed_edge),
@@ -904,6 +914,7 @@ class ClassroomSettingsTest(unittest.TestCase):
         self.assertFalse(ctrl.left)
         self.assertTrue(ctrl.drop)
         self.assertTrue(ctrl.fire)
+        self.assertTrue(ctrl.pause)
         self.assertTrue(ctrl.enter)
 
         # Verify custom tuning flows into live simulation & level quotas
@@ -913,6 +924,251 @@ class ClassroomSettingsTest(unittest.TestCase):
         st.gifts = [G.Gift(x=78.0, y=94.5, prev_x=78.0, prev_y=94.5)]
         G.step_game(st, G.Controls())
         self.assertEqual(st.score, 125)
+
+
+class PauseHighScoreAndAuditFixesTest(unittest.TestCase):
+    def test_pause_freezes_playing_and_dying_and_resumes_cleanly(self) -> None:
+        state = _playing_state(0)
+        state.sleigh.invuln_ticks = 30
+        G.step_game(state, G.Controls(right=True, drop=True))
+        snap = (
+            state.tick,
+            state.distance,
+            state.sleigh.x,
+            state.sleigh.y,
+            state.sleigh.invuln_ticks,
+            state.gifts[0].y,
+        )
+
+        # Pause freezes everything and emits pause_music
+        ev_pause = G.step_game(state, G.Controls(pause=True))
+        self.assertEqual(state.mode, S.MODE_PAUSED)
+        self.assertEqual(ev_pause, ["pause_music"])
+
+        # Inputs during pause do not advance tick, movement, drops, or timers
+        for _ in range(10):
+            ev = G.step_game(
+                state, G.Controls(right=True, down=True, drop=True, fire=True)
+            )
+            self.assertEqual(ev, [])
+            self.assertEqual(state.mode, S.MODE_PAUSED)
+        self.assertEqual(
+            (
+                state.tick,
+                state.distance,
+                state.sleigh.x,
+                state.sleigh.y,
+                state.sleigh.invuln_ticks,
+                state.gifts[0].y,
+            ),
+            snap,
+        )
+
+        # Resume restores MODE_PLAYING and emits resume_music
+        ev_res = G.step_game(state, G.Controls(pause=True))
+        self.assertEqual(state.mode, S.MODE_PLAYING)
+        self.assertEqual(ev_res, ["resume_music"])
+
+        # Pausing during MODE_DYING freezes death explosion clock and resumes dying
+        state.sleigh.invuln_ticks = 0
+        state.bolts.append(
+            G.Bolt(
+                x=state.sleigh.x + 16,
+                y=state.sleigh.y + 8,
+                prev_x=state.sleigh.x + 16,
+                prev_y=state.sleigh.y + 8,
+                speed_x=2.0,
+            )
+        )
+        G.step_game(state, G.Controls())
+        self.assertEqual(state.mode, S.MODE_DYING)
+        assert state.death_effect is not None
+        age0 = state.death_effect.age
+        G.step_game(state, G.Controls(pause=True))
+        self.assertEqual(state.mode, S.MODE_PAUSED)
+        for _ in range(5):
+            G.step_game(state, G.Controls())
+        self.assertEqual(state.death_effect.age, age0)
+        G.step_game(state, G.Controls(enter=True))
+        self.assertEqual(state.mode, S.MODE_DYING)
+
+    def test_respawn_avoids_ufo_and_never_goes_solid_inside_ufo(self) -> None:
+        # 1. Respawn chooses a clear altitude when a UFO sits at (RESPAWN_X, RESPAWN_Y)
+        s1 = _playing_state(0)
+        s1.houses = [G.House(route_x=900.0, y=88.0, variant=0)]
+        s1.ufos = [
+            G.Ufo(
+                x=S.RESPAWN_X + 6.0,
+                y=S.RESPAWN_Y + 2.0,
+                prev_x=S.RESPAWN_X + 6.0,
+                prev_y=S.RESPAWN_Y + 2.0,
+                base_y=S.RESPAWN_Y + 2.0,
+                speed_x=0.0,
+                pattern="straight",
+                weave_amp=0.0,
+                weave_freq=0.0,
+                weave_phase=0.0,
+                can_fire=False,
+            )
+        ]
+        s1.lives = 2
+        s1.mode = S.MODE_DYING
+        s1.death_effect = G.Effect(kind="sleigh", cx=40.0, cy=40.0, age=22)
+        s1.effects = [s1.death_effect]
+        G.step_game(s1, G.Controls())
+        self.assertEqual(s1.mode, S.MODE_PLAYING)
+        self.assertNotEqual(s1.sleigh.y, S.RESPAWN_Y)
+        self.assertFalse(G._sleigh_overlaps_solid_hazard(s1))
+
+        # 2. Invulnerability holds at 1 while Santa overlaps a UFO, then expires once clear
+        s2 = _playing_state(0)
+        s2.houses = [G.House(route_x=900.0, y=88.0, variant=0)]
+        s2.sleigh.x, s2.sleigh.y = 40.0, 30.0
+        s2.sleigh.invuln_ticks = 2
+        ufo = G.Ufo(
+            x=48.0,
+            y=34.0,
+            prev_x=48.0,
+            prev_y=34.0,
+            base_y=34.0,
+            speed_x=4.0,
+            pattern="straight",
+            weave_amp=0.0,
+            weave_freq=0.0,
+            weave_phase=0.0,
+            can_fire=False,
+        )
+        s2.ufos = [ufo]
+        # Tick 1: invuln 2 -> 1 while overlapping UFO (survives)
+        G.step_game(s2, G.Controls())
+        self.assertEqual(s2.mode, S.MODE_PLAYING)
+        self.assertEqual(s2.lives, 3)
+        self.assertEqual(s2.sleigh.invuln_ticks, 1)
+
+        # Tick 2..5: UFO still overlapping Santa's hull -> invuln holds at 1, NO death!
+        G.step_game(s2, G.Controls())
+        self.assertEqual(s2.mode, S.MODE_PLAYING)
+        self.assertEqual(s2.lives, 3)
+        self.assertEqual(s2.sleigh.invuln_ticks, 1)
+
+        # Advance until UFO passes completely off Santa's left side
+        for _ in range(12):
+            G.step_game(s2, G.Controls())
+            self.assertEqual(s2.mode, S.MODE_PLAYING)
+            self.assertEqual(s2.lives, 3)
+        # Once clear of the UFO, invulnerability cleanly drops to 0
+        self.assertEqual(s2.sleigh.invuln_ticks, 0)
+
+    def test_high_score_initials_entry_ranking_and_persistence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            score_path = Path(tmp) / "highscores.json"
+            store = H.FileHighScoreStore(score_path)
+            state = G.GameState(high_score_store=store)
+            G.start_new_campaign(state)
+            state.score = 1450
+            state.lives = 1
+            state.bolts = [
+                G.Bolt(
+                    x=state.sleigh.x + 16,
+                    y=state.sleigh.y + 8,
+                    prev_x=state.sleigh.x + 16,
+                    prev_y=state.sleigh.y + 8,
+                    speed_x=2.0,
+                )
+            ]
+            # Die on last life -> Game Over enters initials entry because score > 0
+            G.step_game(state, G.Controls())
+            for _ in range(23):
+                G.step_game(state, G.Controls())
+            self.assertEqual(state.mode, S.MODE_GAME_OVER)
+            self.assertTrue(state.entering_initials)
+
+            # Type "A", "N", cycle third letter with up_press ("B"), backspace, type "D", then save
+            G.step_game(state, G.Controls(typed_char="A"))
+            G.step_game(state, G.Controls(typed_char="N"))
+            G.step_game(state, G.Controls(up_press=True))
+            self.assertEqual("".join(state.initials_chars), "ANB")
+            G.step_game(state, G.Controls(typed_char="D"))
+            self.assertEqual("".join(state.initials_chars), "AND")
+            ev = G.step_game(state, G.Controls(enter=True))
+            self.assertIn("high_score_saved", ev)
+            self.assertFalse(state.entering_initials)
+            self.assertEqual(state.last_high_score_rank, 0)
+            self.assertEqual(state.high_scores[0].initials, "AND")
+            self.assertEqual(state.high_scores[0].score, 1450)
+
+            # Fresh GameState loads persisted high scores from disk
+            reloaded = G.GameState(high_score_store=H.FileHighScoreStore(score_path))
+            self.assertEqual(len(reloaded.high_scores), 1)
+            self.assertEqual(reloaded.high_scores[0].initials, "AND")
+            self.assertEqual(reloaded.high_scores[0].score, 1450)
+
+            # Title screen H key toggles high-score board overlay
+            G.step_game(reloaded, G.Controls(scores=True))
+            self.assertTrue(reloaded.show_title_scores)
+            G.step_game(reloaded, G.Controls(scores=True))
+            self.assertFalse(reloaded.show_title_scores)
+
+        # BrowserHighScoreStore persists cleanly against a localStorage-like dict
+        class FakeStorage:
+            def __init__(self) -> None:
+                self.data: dict[str, str] = {}
+
+            def getItem(self, k: str) -> str | None:
+                return self.data.get(k)
+
+            def setItem(self, k: str, v: str) -> None:
+                self.data[k] = v
+
+        bstore = H.BrowserHighScoreStore(FakeStorage())
+        entries, rank = H.insert_high_score([], "XYZ", 3200, 3, True)
+        self.assertEqual(rank, 0)
+        bstore.save(entries)
+        loaded = bstore.load()
+        self.assertEqual(len(loaded), 1)
+        self.assertEqual(
+            (loaded[0].initials, loaded[0].score, loaded[0].won), ("XYZ", 3200, True)
+        )
+
+    def test_deliveries_never_exceed_houses_and_oversized_quotas_clamp(self) -> None:
+        cfg = S.Settings(level_quotas=(99, 99, 99))
+        lvls = L.build_levels(cfg)
+        self.assertEqual([lvl.quota for lvl in lvls], [12, 15, 18])
+
+        # Multiple simultaneous gifts hitting the same unserved house count once
+        state = _playing_state(0)
+        state.houses = [G.House(route_x=64.0, y=88.0, variant=0)]
+        state.gifts = [
+            G.Gift(x=78.0, y=94.5, prev_x=78.0, prev_y=94.5),
+            G.Gift(x=79.0, y=94.5, prev_x=79.0, prev_y=94.5),
+            G.Gift(x=87.0, y=92.0, prev_x=87.0, prev_y=92.0),
+        ]
+        G.step_game(state, G.Controls())
+        self.assertEqual(state.level_deliveries, 1)
+        self.assertLessEqual(state.level_deliveries, len(state.houses))
+
+    def test_offscreen_charging_ufo_does_not_fire_invisible_bolt(self) -> None:
+        state = _playing_state(0)
+        state.houses = [G.House(route_x=900.0, y=88.0, variant=0)]
+        ufo = G.Ufo(
+            x=-G.SAUCER_W - 1.0,
+            y=30.0,
+            prev_x=-G.SAUCER_W,
+            prev_y=30.0,
+            base_y=30.0,
+            speed_x=1.0,
+            pattern="straight",
+            weave_amp=0.0,
+            weave_freq=0.0,
+            weave_phase=0.0,
+            can_fire=True,
+            fire_phase="warning",
+            fire_timer=1,
+            shots_left=1,
+        )
+        state.ufos = [ufo]
+        G.step_game(state, G.Controls())
+        self.assertEqual(len(state.bolts), 0)
 
 
 if __name__ == "__main__":

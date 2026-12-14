@@ -1,10 +1,18 @@
-"""Pure Python simulation rules, swept collisions, UFO firing, and campaign flow."""
+"""Pure Python simulation rules, swept collisions, UFO firing, pause, and high scores."""
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
 
+from highscores import (
+    ALPHABET,
+    HighScoreBackend,
+    HighScoreEntry,
+    MemoryHighScoreStore,
+    insert_high_score,
+    qualifies_for_high_score,
+)
 from levels import HOUSE_PROFILES, HOUSE_W, LevelDef, Rect, build_levels
 from settings import (
     CHIMNEY_SPARK_TICKS,
@@ -15,6 +23,7 @@ from settings import (
     MODE_DYING,
     MODE_GAME_OVER,
     MODE_LEVEL_CLEAR,
+    MODE_PAUSED,
     MODE_PLAYING,
     MODE_TITLE,
     MODE_VICTORY,
@@ -44,6 +53,11 @@ SAUCER_H = 8
 SANTA_HULL = (4, 3, 24, 10)
 SAUCER_HULL = (1, 1, 14, 6)
 
+# Candidate open-sky altitudes when picking a safe respawn spot
+RESPAWN_CANDIDATE_YS = (RESPAWN_Y, 38.0, 14.0, 50.0)
+RESPAWN_UFO_CLEARANCE = 18.0
+INVULN_UFO_MARGIN = 2.0
+
 # Explosion cel hold tables (exclusive upper age bounds, docs/architecture/explosions.md)
 UFO_EXP_ENDS = (2, 5, 10)
 SLEIGH_DEATH_ENDS = (3, 8, 15, 23)
@@ -71,6 +85,14 @@ class Controls:
     drop: bool = False
     fire: bool = False
     enter: bool = False
+    pause: bool = False
+    scores: bool = False
+    up_press: bool = False
+    down_press: bool = False
+    left_press: bool = False
+    right_press: bool = False
+    typed_char: str = ""
+    backspace: bool = False
 
 
 @dataclass
@@ -152,8 +174,11 @@ class Effect:
 class GameState:
     settings: Settings = field(default_factory=Settings)
     levels: tuple[LevelDef, ...] = field(default_factory=tuple)
+    high_score_store: HighScoreBackend = field(default_factory=MemoryHighScoreStore)
 
     mode: str = MODE_TITLE
+    paused_from_mode: str = MODE_PLAYING
+    show_title_scores: bool = False
     tick: int = 0
     level_index: int = 0
     score: int = 0
@@ -183,18 +208,28 @@ class GameState:
     effects: list[Effect] = field(default_factory=list)
     death_effect: Effect | None = None
 
-    # End state details
+    # End state & high-score entry details
     game_over_reason: str = ""
     missed_actual: int = 0
     missed_required: int = 0
+    high_scores: list[HighScoreEntry] = field(default_factory=list)
+    entering_initials: bool = False
+    initials_chars: list[str] = field(default_factory=lambda: ["A", "A", "A"])
+    initials_cursor: int = 0
+    last_high_score_rank: int = -1
 
     def __post_init__(self) -> None:
         if not self.levels:
             self.levels = build_levels(self.settings)
         self.lives = self.settings.start_lives
+        if not self.high_scores:
+            self.high_scores = self.high_score_store.load()
 
     def current_level(self) -> LevelDef:
         return self.levels[self.level_index]
+
+    def total_campaign_houses(self) -> int:
+        return sum(len(lvl.houses) for lvl in self.levels)
 
 
 # ---------------------------------------------------------------------------
@@ -226,6 +261,14 @@ def bolt_rect(x: float, y: float) -> Rect:
 
 def translate_rect(r: Rect, ox: float, oy: float) -> Rect:
     return Rect(r.x + ox, r.y + oy, r.w, r.h)
+
+
+def expand_rect(r: Rect, margin: float) -> Rect:
+    return Rect(r.x - margin, r.y - margin, r.w + 2.0 * margin, r.h + 2.0 * margin)
+
+
+def rects_overlap(a: Rect, b: Rect) -> bool:
+    return a.x < b.x + b.w and a.x + a.w > b.x and a.y < b.y + b.h and a.y + a.h > b.y
 
 
 def sweep_aabb(a0: Rect, a1: Rect, b0: Rect, b1: Rect) -> float | None:
@@ -292,6 +335,67 @@ def fragment_position(
 
 
 # ---------------------------------------------------------------------------
+# Safe respawn & hazard-clearance helpers
+# ---------------------------------------------------------------------------
+
+
+def _sleigh_overlaps_solid_hazard(
+    state: GameState,
+    x: float | None = None,
+    y: float | None = None,
+    ufo_margin: float = INVULN_UFO_MARGIN,
+) -> bool:
+    """Return True if Santa's hull overlaps any live UFO (with margin) or house."""
+    sx = state.sleigh.x if x is None else x
+    sy = state.sleigh.y if y is None else y
+    hull = sleigh_hull(sx, sy)
+
+    for ufo in state.ufos:
+        if not ufo.alive:
+            continue
+        if rects_overlap(hull, expand_rect(saucer_hull(ufo.x, ufo.y), ufo_margin)):
+            return True
+
+    for house in state.houses:
+        hx = house.route_x - state.distance
+        if hx + HOUSE_W < -4 or hx > SCREEN_W + 4:
+            continue
+        prof = HOUSE_PROFILES[house.variant]
+        for solid in prof.solid_rects:
+            if rects_overlap(hull, translate_rect(solid, hx, house.y)):
+                return True
+
+    return False
+
+
+def _choose_respawn_y(state: GameState) -> float:
+    """Pick a clear open-sky respawn altitude on the left, preferring RESPAWN_Y."""
+    if not _sleigh_overlaps_solid_hazard(
+        state, RESPAWN_X, RESPAWN_Y, ufo_margin=RESPAWN_UFO_CLEARANCE
+    ):
+        return RESPAWN_Y
+
+    best_y = RESPAWN_Y
+    best_dist = -1.0
+    for cand_y in RESPAWN_CANDIDATE_YS:
+        if _sleigh_overlaps_solid_hazard(state, RESPAWN_X, cand_y, ufo_margin=0.0):
+            continue
+        cx = RESPAWN_X + SANTA_HULL[0] + SANTA_HULL[2] / 2.0
+        cy = cand_y + SANTA_HULL[1] + SANTA_HULL[3] / 2.0
+        live_ufos = [u for u in state.ufos if u.alive]
+        if not live_ufos:
+            return cand_y
+        min_d = min(
+            math.hypot((u.x + SAUCER_W / 2.0) - cx, (u.y + SAUCER_H / 2.0) - cy)
+            for u in live_ufos
+        )
+        if min_d > best_dist:
+            best_dist = min_d
+            best_y = cand_y
+    return best_y
+
+
+# ---------------------------------------------------------------------------
 # Campaign & level lifecycle
 # ---------------------------------------------------------------------------
 
@@ -334,6 +438,7 @@ def start_new_campaign(state: GameState, settings: Settings | None = None) -> No
     if settings is not None:
         state.settings = settings
         state.levels = build_levels(settings)
+    state.show_title_scores = False
     state.score = 0
     state.lives = state.settings.start_lives
     state.total_deliveries = 0
@@ -342,7 +447,64 @@ def start_new_campaign(state: GameState, settings: Settings | None = None) -> No
     state.game_over_reason = ""
     state.missed_actual = 0
     state.missed_required = 0
+    state.entering_initials = False
+    state.initials_cursor = 0
+    state.last_high_score_rank = -1
     load_level(state, 0)
+
+
+def _enter_ending(state: GameState, ending_mode: str) -> None:
+    state.mode = ending_mode
+    state.last_high_score_rank = -1
+    if qualifies_for_high_score(state.score, state.high_scores):
+        state.entering_initials = True
+        state.initials_cursor = 0
+    else:
+        state.entering_initials = False
+
+
+def _step_initials_entry(
+    state: GameState, controls: Controls, events: list[str]
+) -> None:
+    if controls.enter:
+        initials = "".join(state.initials_chars)
+        updated, rank = insert_high_score(
+            state.high_scores,
+            initials=initials,
+            score=state.score,
+            level=state.level_index + 1,
+            won=(state.mode == MODE_VICTORY),
+        )
+        state.high_scores = updated
+        state.last_high_score_rank = rank
+        state.high_score_store.save(state.high_scores)
+        state.entering_initials = False
+        events.append("high_score_saved")
+        return
+
+    if controls.typed_char and controls.typed_char in ALPHABET:
+        state.initials_chars[state.initials_cursor] = controls.typed_char
+        if state.initials_cursor < 2:
+            state.initials_cursor += 1
+    elif controls.backspace:
+        if state.initials_cursor > 0:
+            state.initials_cursor -= 1
+        state.initials_chars[state.initials_cursor] = "A"
+    else:
+        if controls.left_press:
+            state.initials_cursor = (state.initials_cursor - 1) % 3
+        elif controls.right_press:
+            state.initials_cursor = (state.initials_cursor + 1) % 3
+        if controls.up_press:
+            idx = ALPHABET.index(state.initials_chars[state.initials_cursor])
+            state.initials_chars[state.initials_cursor] = ALPHABET[
+                (idx + 1) % len(ALPHABET)
+            ]
+        elif controls.down_press:
+            idx = ALPHABET.index(state.initials_chars[state.initials_cursor])
+            state.initials_chars[state.initials_cursor] = ALPHABET[
+                (idx - 1) % len(ALPHABET)
+            ]
 
 
 # ---------------------------------------------------------------------------
@@ -523,19 +685,20 @@ def _update_ufo_firing(state: GameState, level: LevelDef, events: list[str]) -> 
             ufo.fire_timer -= 1
             ufo.warning_elapsed += 1
             if ufo.fire_timer <= 0:
-                bx = ufo.x
-                by = ufo.y + SAUCER_H / 2.0
-                state.bolts.append(
-                    Bolt(
-                        x=bx,
-                        y=by,
-                        prev_x=bx,
-                        prev_y=by,
-                        speed_x=level.ufo_bolt_speed,
+                if ufo.x + SAUCER_W > 0.0:
+                    bx = ufo.x
+                    by = ufo.y + SAUCER_H / 2.0
+                    state.bolts.append(
+                        Bolt(
+                            x=bx,
+                            y=by,
+                            prev_x=bx,
+                            prev_y=by,
+                            speed_x=level.ufo_bolt_speed,
+                        )
                     )
-                )
                 ufo.shots_left -= 1
-                if ufo.shots_left > 0:
+                if ufo.shots_left > 0 and ufo.x + SAUCER_W > 0.0:
                     ufo.fire_phase = "volley_gap"
                     ufo.fire_timer = VOLLEY_GAP_TICKS
                 else:
@@ -633,23 +796,39 @@ def _check_route_completion(
                 state.mode = MODE_LEVEL_CLEAR
                 events.append("level_clear")
             else:
-                state.mode = MODE_VICTORY
+                _enter_ending(state, MODE_VICTORY)
                 events.append("victory")
         else:
-            state.mode = MODE_GAME_OVER
             state.game_over_reason = "missed_quota"
             state.missed_actual = state.level_deliveries
             state.missed_required = level.quota
+            _enter_ending(state, MODE_GAME_OVER)
             events.append("game_over")
 
 
 def step_game(state: GameState, controls: Controls) -> list[str]:
     """Advance the simulation by one 30 Hz tick and return emitted audio events."""
-    state.tick += 1
     events: list[str] = []
     cfg = state.settings
 
+    # Pause toggles freeze simulation state and tick counter completely
+    if state.mode == MODE_PAUSED:
+        if controls.pause or controls.enter:
+            state.mode = state.paused_from_mode
+            events.append("resume_music")
+        return events
+
+    if state.mode in (MODE_PLAYING, MODE_DYING) and controls.pause:
+        state.paused_from_mode = state.mode
+        state.mode = MODE_PAUSED
+        events.append("pause_music")
+        return events
+
+    state.tick += 1
+
     if state.mode == MODE_TITLE:
+        if controls.scores:
+            state.show_title_scores = not state.show_title_scores
         if controls.enter:
             start_new_campaign(state)
             events.append("start_music")
@@ -662,6 +841,9 @@ def step_game(state: GameState, controls: Controls) -> list[str]:
         return events
 
     if state.mode in (MODE_VICTORY, MODE_GAME_OVER):
+        if state.entering_initials:
+            _step_initials_entry(state, controls, events)
+            return events
         if controls.enter:
             start_new_campaign(state)
             events.append("start_music")
@@ -674,15 +856,16 @@ def step_game(state: GameState, controls: Controls) -> list[str]:
             state.death_effect = None
             if state.lives > 0:
                 state.bolts.clear()
+                respawn_y = _choose_respawn_y(state)
                 state.sleigh.x = RESPAWN_X
-                state.sleigh.y = RESPAWN_Y
+                state.sleigh.y = respawn_y
                 state.sleigh.prev_x = RESPAWN_X
-                state.sleigh.prev_y = RESPAWN_Y
+                state.sleigh.prev_y = respawn_y
                 state.sleigh.invuln_ticks = INVULN_TICKS
                 state.mode = MODE_PLAYING
             else:
-                state.mode = MODE_GAME_OVER
                 state.game_over_reason = "out_of_lives"
+                _enter_ending(state, MODE_GAME_OVER)
                 events.append("game_over")
         return events
 
@@ -770,9 +953,13 @@ def step_game(state: GameState, controls: Controls) -> list[str]:
     if died:
         return events
 
-    # 8. Decrement flashing protection timer
+    # 8. Decrement flashing protection timer; hold at 1 while overlapping a UFO or house
+    #    so Santa can never materialize solid inside an obstacle.
     if state.sleigh.invuln_ticks > 0:
-        state.sleigh.invuln_ticks -= 1
+        if state.sleigh.invuln_ticks == 1 and _sleigh_overlaps_solid_hazard(state):
+            state.sleigh.invuln_ticks = 1
+        else:
+            state.sleigh.invuln_ticks -= 1
 
     # 9. Resolve route completion once final roof left screen and airborne gifts finish
     _check_route_completion(state, level, events)
