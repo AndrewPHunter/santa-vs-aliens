@@ -3,18 +3,25 @@
 from __future__ import annotations
 
 import json
-from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
 import pyxel
 
+BROWSER_STORAGE_ERRORS = (AttributeError, OSError, RuntimeError, TypeError)
+try:
+    from pyodide.ffi import JsException
+except ImportError:
+    pass  # Desktop Python has no JavaScript bridge.
+else:
+    BROWSER_STORAGE_ERRORS += (JsException,)
+
 MAX_HIGH_SCORES = 5
 INITIALS_LEN = 3
 ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 STORAGE_KEY = "santa_vs_aliens_highscores_v1"
-APP_VENDOR = "GilbertSchools"
+APP_VENDOR = "AndrewPHunter"
 APP_NAME = "SantaVsAliens"
 
 
@@ -140,7 +147,7 @@ class FileHighScoreStore:
             if not self.path.is_file():
                 return []
             return deserialize_entries(self.path.read_text(encoding="utf-8"))
-        except OSError:
+        except OSError, UnicodeDecodeError:
             return []
 
     def save(self, entries: list[HighScoreEntry]) -> None:
@@ -157,31 +164,45 @@ class BrowserHighScoreStore:
     def __init__(self, storage: object, key: str = STORAGE_KEY) -> None:
         self._storage = storage
         self._key = key
+        self._session = MemoryHighScoreStore()
 
     def load(self) -> list[HighScoreEntry]:
-        try:
-            raw = self._storage.getItem(self._key)  # type: ignore[attr-defined]
-            if not isinstance(raw, str):
-                return []
-            return deserialize_entries(raw)
-        except AttributeError, OSError, RuntimeError, TypeError:
-            return []
+        if self._storage is not None:
+            try:
+                raw = self._storage.getItem(self._key)  # type: ignore[attr-defined]
+            except BROWSER_STORAGE_ERRORS:
+                self._storage = None
+            else:
+                self._session.save(
+                    deserialize_entries(raw) if isinstance(raw, str) else []
+                )
+        return self._session.load()
 
     def save(self, entries: list[HighScoreEntry]) -> None:
-        with suppress(AttributeError, OSError, RuntimeError, TypeError):
-            self._storage.setItem(  # type: ignore[attr-defined]
-                self._key, serialize_entries(entries)
-            )
+        self._session.save(entries)
+        if self._storage is not None:
+            raw = serialize_entries(entries)
+            try:
+                self._storage.setItem(self._key, raw)  # type: ignore[attr-defined]
+            except BROWSER_STORAGE_ERRORS:
+                self._storage = None
 
 
 def create_default_store() -> HighScoreBackend:
     """Select browser localStorage in Pyodide, user_data_dir on desktop, or memory."""
-    with suppress(ImportError, AttributeError, OSError, RuntimeError):
+    try:
         import js  # type: ignore[import-not-found]
-
-        storage = getattr(js.window, "localStorage", None)
-        if storage is not None:
-            return BrowserHighScoreStore(storage)
+    except ImportError:
+        pass
+    else:
+        try:
+            storage = js.window.localStorage
+        except BROWSER_STORAGE_ERRORS:
+            # A browser can deny access even to the localStorage property.
+            return MemoryHighScoreStore()
+        if storage is None:
+            return MemoryHighScoreStore()
+        return BrowserHighScoreStore(storage)
 
     if getattr(pyxel, "width", 0) > 0:
         try:

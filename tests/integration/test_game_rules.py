@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, PropertyMock, patch
 
 import pyxel
 
@@ -1129,6 +1129,45 @@ class PauseHighScoreAndAuditFixesTest(unittest.TestCase):
         self.assertEqual(
             (loaded[0].initials, loaded[0].score, loaded[0].won), ("XYZ", 3200, True)
         )
+
+    def test_denied_browser_storage_property_uses_session_scores(self) -> None:
+        window = Mock()
+        with (
+            patch.object(
+                type(window), "localStorage", new_callable=PropertyMock, create=True
+            ) as storage,
+            patch.dict(sys.modules, {"js": Mock(window=window)}),
+        ):
+            storage.side_effect = RuntimeError("SecurityError")
+            store = H.create_default_store()
+        self.assertIsInstance(store, H.MemoryHighScoreStore)
+        entries = [H.HighScoreEntry("ACE", 250)]
+        store.save(entries)
+        self.assertEqual(store.load(), entries)
+
+    def test_denied_browser_reads_and_writes_keep_session_scores(self) -> None:
+        entries = [H.HighScoreEntry("ACE", 250)]
+        for method in ("getItem", "setItem"):
+            with self.subTest(method=method):
+                storage = Mock()
+                storage.getItem.return_value = None
+                getattr(storage, method).side_effect = RuntimeError(
+                    "Storage unavailable"
+                )
+                store = H.BrowserHighScoreStore(storage)
+                self.assertEqual(store.load(), [])
+                store.save(entries)
+                self.assertEqual(store.load(), entries)
+
+    def test_invalid_utf8_score_file_recovers_on_next_save(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "highscores.json"
+            path.write_bytes(bytes([255]))
+            store = H.FileHighScoreStore(path)
+            self.assertEqual(store.load(), [])
+            entries = [H.HighScoreEntry("ACE", 250)]
+            store.save(entries)
+            self.assertEqual(H.FileHighScoreStore(path).load(), entries)
 
     def test_deliveries_never_exceed_houses_and_oversized_quotas_clamp(self) -> None:
         cfg = S.Settings(level_quotas=(99, 99, 99))
